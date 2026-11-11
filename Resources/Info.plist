@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Cove</string>
+    <key>CFBundleDisplayName</key><string>Cove</string>
+    <key>CFBundleIdentifier</key><string>local.yasir.cove</string>
+    <key>CFBundleIconFile</key><string>Cove</string>
+    <key>CFBundleExecutable</key><string>Cove</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleDevelopmentRegion</key><string>tr</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>CFBundleURLTypes</key>
+    <array><dict>
+        <key>CFBundleURLName</key><string>local.yasir.cove</string>
+        <key>CFBundleURLSchemes</key><array><string>cove</string></array>
+    </dict></array>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>Cove, bağlanan kulaklık, fare ve klavyeleri notch'ta göstermek ve şarjlarını okumak için Bluetooth'a erişir.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Cove, çalan şarkıyı (Spotify, Müzik, Chrome'da YouTube) göstermek ve karanlık modu açıp kapatmak için izin ister.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Cove, sıradaki takvim etkinliğini notch'ta göstermek için takvimini okur.</string>
+</dict>
+</plist>

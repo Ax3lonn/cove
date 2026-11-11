@@ -1,0 +1,6 @@
+# Derleme çıktıları
+.build/
+build/
+*.xcodeproj/
+.DS_Store
+.swiftpm/

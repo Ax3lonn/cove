@@ -19,7 +19,6 @@ struct ControlPanelView: View {
     @StateObject private var query = Box("")
     @StateObject private var previewMode = Box<CPPreviewMode>(.closed)
     @StateObject private var highlight = Box<String?>(nil)
-    @StateObject private var notifCounter = CPNotificationCounter()
     @ObservedObject private var wallpaper = CPWallpaper.shared
 
     init(state: AppState) {
@@ -33,7 +32,7 @@ struct ControlPanelView: View {
             topBar
             CPHeaderBand(tab: current, state: state, settings: settings, system: state.system,
                          nowPlaying: state.nowPlaying, devices: state.devices, cleaner: state.cleaner,
-                         counter: notifCounter, notifications: state.notifications)
+                         notifications: state.notifications)
             columns(current)
         }
         .overlay(alignment: .topTrailing) { searchResults }
@@ -45,11 +44,9 @@ struct ControlPanelView: View {
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
         .onAppear {
-            notifCounter.start(state.notifications)
             if settings.panelBackground == "wallpaper" { wallpaper.load() }
         }
         .onChange(of: settings.panelBackground) { _, v in if v == "wallpaper" { wallpaper.load() } }
-        .onChange(of: tab.value) { _, t in if t == .notify { notifCounter.reset() } }
     }
 
     // MARK: Arka plan
@@ -321,7 +318,6 @@ private struct CPHeaderBand: View {
     @ObservedObject var nowPlaying: NowPlayingService
     @ObservedObject var devices: DeviceMonitor
     @ObservedObject var cleaner: CleanerEngine
-    @ObservedObject var counter: CPNotificationCounter
     @ObservedObject var notifications: NotificationMirror
 
     var body: some View {
@@ -356,8 +352,7 @@ private struct CPHeaderBand: View {
             return "\(name)\(edited) · vurgu \(CPAccent.label(settings.accent).lowercased(with: Locale(identifier: "tr_TR")))"
         case .notch:
             let open = settings.openMode == "click" ? "tıklayınca açılır" : "üzerine gelince açılır"
-            let l = settings.leftWing.count + settings.rightWing.count
-            return "\(open) · kanatlarda \(l) öğe"
+            return open
         case .music:
             guard let t = nowPlaying.track else { return "Şu an çalan yok" }
             return "\(t.appName) · \(t.isPlaying ? "çalıyor" : "duraklatıldı") · \(t.title)"
@@ -377,31 +372,4 @@ private struct CPHeaderBand: View {
             return "Sürüm \(v)"
         }
     }
-}
-
-// MARK: - Bildirim sayacı
-
-/// Panel açıldığından beri (ya da Bildirim sekmesine son bakıştan beri) gelen bildirimleri sayar.
-@MainActor
-final class CPNotificationCounter: ObservableObject {
-    @Published private(set) var count = 0
-    private var bag = Set<AnyCancellable>()
-    private var lastID: UUID?
-
-    func start(_ mirror: NotificationMirror) {
-        guard bag.isEmpty else { return }
-        lastID = mirror.latest?.id
-        mirror.$latest
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] n in
-                MainActor.assumeIsolated {
-                    guard let self, let n, n.id != self.lastID else { return }
-                    self.lastID = n.id
-                    self.count += 1
-                }
-            }
-            .store(in: &bag)
-    }
-
-    func reset() { count = 0 }
 }

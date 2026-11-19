@@ -187,12 +187,7 @@ struct CPSystemTab: View {
     @StateObject private var history = CPHistory()
 
     var body: some View {
-        CPGroup(title: "Gösterim", onReset: {
-            settings.reset(\.showCPU); settings.reset(\.showRAM); settings.reset(\.showSwapDisk); settings.reset(\.refreshInterval)
-        }) {
-            CPToggleRow("CPU'yu göster", isOn: $settings.showCPU)
-            CPToggleRow("RAM'i göster", isOn: $settings.showRAM)
-            CPToggleRow("Swap ve diski göster", isOn: $settings.showSwapDisk)
+        CPGroup(title: "Gösterim", onReset: { settings.reset(\.refreshInterval) }) {
             CPPickerRow(title: "Yenileme sıklığı", selection: $settings.refreshInterval,
                         options: [(1.0, "1 sn"), (2.0, "2 sn"), (5.0, "5 sn")])
         }
@@ -287,10 +282,9 @@ struct CPCleanerTab: View {
     @ObservedObject var cleaner: CleanerEngine
 
     var body: some View {
-        CPGroup(title: "Tarama", onReset: { settings.reset(\.cleanerScanHours); settings.reset(\.showCleanerInFooter) }) {
+        CPGroup(title: "Tarama", onReset: { settings.reset(\.cleanerScanHours) }) {
             CPPickerRow(title: "Otomatik tarama", selection: $settings.cleanerScanHours,
                         options: [(0.0, "Kapalı"), (1.0, "1 saat"), (6.0, "6 saat"), (24.0, "Günlük")])
-            CPToggleRow("Temizlenebilir alanı alt bilgide göster", isOn: $settings.showCleanerInFooter)
             HStack {
                 Button {
                     Task { await cleaner.scan() }

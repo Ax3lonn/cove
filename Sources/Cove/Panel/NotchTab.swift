@@ -37,42 +37,9 @@ struct CPNotchTab: View {
         }
 
         CPGroup(title: "Kapalıyken",
-                description: settings.collapsedMode == "classic"
-                    ? "Her kanatta en çok 3 öğe olur; bir öğe yalnız bir kanatta yer alabilir."
-                    : "Bağlama göre: export, müzik, uyarılar, yeni pano/bildirim ya da saat ve hava; her kanatta tek öğe. Kamera/mikrofon noktası her modda görünür.",
-                onReset: {
-                    settings.reset(\.collapsedMode)
-                    settings.reset(\.leftWing); settings.reset(\.rightWing); settings.reset(\.indicatorStyle)
-                    settings.reset(\.musicLiveActivity); settings.reset(\.wingCycle)
-                    settings.reset(\.cycleItems); settings.reset(\.cycleSeconds)
-                    settings.reset(\.showSparklines); settings.reset(\.glowLine); settings.reset(\.glowBreathing)
-                }) {
-            CPPickerRow(title: "Kapalı notch", selection: $settings.collapsedMode,
-                        options: [("context", "Bağlama göre"), ("classic", "Klasik")])
-            CPWingEditor(title: "Sol kanat", items: $settings.leftWing, other: settings.rightWing)
-            CPWingEditor(title: "Sağ kanat", items: $settings.rightWing, other: settings.leftWing)
-            CPPickerRow(title: "Gösterge biçimi", selection: $settings.indicatorStyle,
-                        options: [("iconNumber", "Simge + sayı"), ("ring", "Halka"), ("number", "Sayı"),
-                                  ("bar", "Çubuk"), ("dot", "Nokta")], menu: true)
-            CPToggleRow("Mini grafikler", subtitle: "Simge + sayı göstergelerinin yanında: CPU/RAM son 1 dk.",
-                        isOn: $settings.showSparklines)
-            CPToggleRow("Alt kenarda ışık", subtitle: "Ortam renginde; RAM eşiği aşılınca uyarı rengine döner.",
-                        isOn: $settings.glowLine)
-            if settings.glowLine {
-                CPToggleRow("Işık yavaşça nefes alsın", isOn: $settings.glowBreathing)
-            }
+                description: "Bağlama göre: export, müzik, uyarılar, yeni pano/bildirim ya da saat ve hava; her kanatta tek öğe. Kamera/mikrofon noktası her modda görünür.",
+                onReset: { settings.reset(\.musicLiveActivity) }) {
             CPToggleRow("Kanatlarda kapak ve ses dalgası", subtitle: "Müzik çalarken.", isOn: $settings.musicLiveActivity)
-            CPToggleRow("Döngü modu", subtitle: "Sağ kanadın son yuvası (sağ kanat boşsa kanadın tamamı) bilgileri sırayla gösterir; verisi olmayan atlanır.",
-                        isOn: $settings.wingCycle)
-            if settings.wingCycle {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Döngü öğeleri").font(.system(size: 13)).padding(.top, 8)
-                    Text("Seçim sırası gösterim sırasıdır.").font(.system(size: 11)).foregroundStyle(.secondary)
-                    CPChipPicker(options: CPWingItem.cyclable, selection: $settings.cycleItems)
-                }
-                CPSliderRow(title: "Değişme süresi", value: $settings.cycleSeconds, range: 3...15, step: 1,
-                            format: { "\(Int($0)) sn" }, valueWidth: 40)
-            }
         }
 
         CPGroup(title: "Pano ve hızlı not",
@@ -87,14 +54,13 @@ struct CPNotchTab: View {
         }
 
         CPGroup(title: "Açıkken", onReset: {
-            settings.reset(\.notchScale); settings.reset(\.panelSize); settings.reset(\.sections)
+            settings.reset(\.notchScale); settings.reset(\.panelSize)
             settings.reset(\.homeCards); settings.reset(\.showFooter)
         }) {
             CPSliderRow(title: "Açık notch boyutu", value: $settings.notchScale, range: 1.0...1.4, step: 0.05,
                         format: { CPFormat.percent($0) }, valueWidth: 42)
             CPPickerRow(title: "Panel boyutu", selection: $settings.panelSize,
                         options: [("compact", "Kompakt"), ("normal", "Normal"), ("wide", "Geniş")])
-            CPOrderEditor(items: $settings.sections, label: CPSection.label)
             VStack(alignment: .leading, spacing: 0) {
                 Text("Ana sekme kartları").font(.system(size: 13)).padding(.top, 8)
                 Text("Seçim sırası kart sırasıdır; en çok 4.").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -108,97 +74,6 @@ struct CPNotchTab: View {
                 onReset: { settings.reset(\.appRules) }) {
             CPAppRulesEditor(rules: $settings.appRules)
         }
-    }
-}
-
-// MARK: - Kanat düzenleyici
-
-struct CPWingEditor: View {
-    var title: String
-    @Binding var items: [String]
-    var other: [String]
-
-    private var available: [String] {
-        CPWingItem.all.filter { !items.contains($0) && !other.contains($0) }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(title).font(.system(size: 13))
-                Spacer()
-                Menu {
-                    ForEach(available, id: \.self) { id in
-                        Button {
-                            if items.count < 3 { items.append(id) }
-                        } label: { Label(CPWingItem.label(id), systemImage: CPWingItem.symbol(id)) }
-                    }
-                } label: {
-                    Label("Ekle", systemImage: "plus")
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .disabled(items.count >= 3 || available.isEmpty)
-            }
-            if items.isEmpty {
-                Text("Boş").font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            ForEach(Array(items.enumerated()), id: \.element) { i, id in
-                HStack(spacing: 8) {
-                    Image(systemName: CPWingItem.symbol(id)).frame(width: 18).foregroundStyle(.secondary)
-                    Text(CPWingItem.label(id))
-                    Spacer()
-                    Button { move(i, -1) } label: { Image(systemName: "chevron.up") }
-                        .disabled(i == 0).help("Yukarı taşı")
-                    Button { move(i, 1) } label: { Image(systemName: "chevron.down") }
-                        .disabled(i == items.count - 1).help("Aşağı taşı")
-                    Button { items.remove(at: i) } label: { Image(systemName: "minus.circle") }
-                        .help("Kaldır")
-                }
-                .font(.system(size: 12.5))
-                .buttonStyle(.borderless)
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.04)))
-            }
-        }
-        .padding(.vertical, 8)
-    }
-
-    private func move(_ i: Int, _ d: Int) {
-        let j = i + d
-        guard items.indices.contains(i), items.indices.contains(j) else { return }
-        items.swapAt(i, j)
-    }
-}
-
-/// Sabit öğeli sıralama düzenleyici (açık panel bölümleri).
-struct CPOrderEditor: View {
-    @Binding var items: [String]
-    var label: (String) -> String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Bölüm sırası").font(.system(size: 13))
-            ForEach(Array(items.enumerated()), id: \.element) { i, id in
-                HStack {
-                    Text("\(i + 1).").monospacedDigit().foregroundStyle(.secondary).frame(width: 20)
-                    Text(label(id))
-                    Spacer()
-                    Button { swap(i, i - 1) } label: { Image(systemName: "chevron.up") }.disabled(i == 0)
-                    Button { swap(i, i + 1) } label: { Image(systemName: "chevron.down") }.disabled(i == items.count - 1)
-                }
-                .font(.system(size: 12.5))
-                .buttonStyle(.borderless)
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.04)))
-            }
-        }
-        .padding(.vertical, 8)
-    }
-
-    private func swap(_ i: Int, _ j: Int) {
-        guard items.indices.contains(i), items.indices.contains(j) else { return }
-        items.swapAt(i, j)
     }
 }
 

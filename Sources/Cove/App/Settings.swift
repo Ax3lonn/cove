@@ -46,32 +46,12 @@ final class Settings: ObservableObject {
     @Published var hideInFullscreen: Bool = load("hideInFullscreen", true) { didSet { save("hideInFullscreen", hideInFullscreen) } }
 
     // MARK: Notch · kapalıyken
-    /// Öğe kimlikleri: "cpu" "ram" "disk" "swap" "music" "export"
-    /// "battery" "weather" "event" (sıradaki etkinliğe kalan süre) "time"
-    @Published var leftWing: [String] = load("leftWing", ["cpu"]) { didSet { save("leftWing", leftWing) } }
-    @Published var rightWing: [String] = load("rightWing", []) { didSet { save("rightWing", rightWing) } }
-    /// "iconNumber" (simge + sayı) | "ring" | "number" | "bar" | "dot"
-    @Published var indicatorStyle: String = load("indicatorStyle", "iconNumber") { didSet { save("indicatorStyle", indicatorStyle) } }
-
     /// Müzik çalarken kanatlar canlı etkinliğe döner: solda kapak, sağda ses dalgası
     @Published var musicLiveActivity: Bool = load("musicLiveActivity", true) { didSet { save("musicLiveActivity", musicLiveActivity) } }
-    /// Döngü modu: sağ kanadın son öğesi yerine (sağ kanat boşsa kanadın tamamında) bu öğeler sırayla gösterilir;
-    /// verisi olmayan öğe atlanır
-    @Published var wingCycle: Bool = load("wingCycle", true) { didSet { save("wingCycle", wingCycle) } }
-    @Published var cycleItems: [String] = load("cycleItems", ["time", "weather", "event", "battery"]) { didSet { save("cycleItems", cycleItems) } }
-    /// Simge + sayı göstergelerinin yanında mini grafik (CPU/RAM son ≈60 sn)
-    @Published var showSparklines: Bool = load("showSparklines", true) { didSet { save("showSparklines", showSparklines) } }
-    /// Kapalı notch'un alt kenarında renkli ışık çizgisi
-    @Published var glowLine: Bool = load("glowLine", false) { didSet { save("glowLine", glowLine) } }
-    /// Işık çizgisi yavaşça nefes alır (Core Animation; varsayılan kapalı)
-    @Published var glowBreathing: Bool = load("glowBreathing", false) { didSet { save("glowBreathing", glowBreathing) } }
-    @Published var cycleSeconds: Double = load("cycleSeconds", 5) { didSet { save("cycleSeconds", cycleSeconds) } }
 
     // MARK: Notch · açıkken
     /// "compact" | "normal" | "wide"
     @Published var panelSize: String = load("panelSize", "normal") { didSet { save("panelSize", panelSize) } }
-    /// Bölüm sırası: "music" "system"
-    @Published var sections: [String] = load("sections", ["music", "system"]) { didSet { save("sections", sections) } }
     /// Açık notch boyutu (yazılar dahil): 1.0 – 1.4
     @Published var notchScale: Double = load("notchScale", 1.15) { didSet { save("notchScale", notchScale) } }
     @Published var showFooter: Bool = load("showFooter", true) { didSet { save("showFooter", showFooter) } }
@@ -81,16 +61,9 @@ final class Settings: ObservableObject {
     @Published var accent: String = load("accent", "purple") { didSet { save("accent", accent) } }
     /// Kapalı: durum renkleri yerine tek renk (sade görünüm)
     @Published var statusColors: Bool = load("statusColors", true) { didSet { save("statusColors", statusColors) } }
-    /// Eski menü çubuğu stili; artık kullanılmıyor (uyumluluk için duruyor)
-    /// "icon" | "cpu" | "ram" | "hidden"
-    @Published var menuBarStyle: String = load("menuBarStyle", "icon") { didSet { save("menuBarStyle", menuBarStyle) } }
-    /// Menü çubuğundaki canlı simgeler, soldan sağa: "cpu" "ram" "music" "battery"
-    @Published var liveItems: [String] = load("liveItems", []) { didSet { save("liveItems", liveItems) } }
-    /// Müzik duraklatılmışken de müzik simgesi görünsün
-    @Published var liveMusicWhenPaused: Bool = load("liveMusicWhenPaused", false) { didSet { save("liveMusicWhenPaused", liveMusicWhenPaused) } }
-    /// Cove simgesine sol tık notch'u açar/kapatır; kapalıysa menüyü gösterir
     /// Müzik çalarken kapalı notch'ta kapağın yanında şarkı adı
     @Published var musicTitleInNotch: Bool = load("musicTitleInNotch", true) { didSet { save("musicTitleInNotch", musicTitleInNotch) } }
+    /// Cove simgesine sol tık notch'u açar/kapatır; kapalıysa denetim masasını gösterir
     @Published var menuIconOpensNotch: Bool = load("menuIconOpensNotch", false) { didSet { save("menuIconOpensNotch", menuIconOpensNotch) } }
 
     // MARK: Müzik
@@ -102,13 +75,10 @@ final class Settings: ObservableObject {
     @Published var showProgress: Bool = load("showProgress", true) { didSet { save("showProgress", showProgress) } }
 
     // MARK: Sistem
-    @Published var showCPU: Bool = load("showCPU", true) { didSet { save("showCPU", showCPU) } }
-    @Published var showRAM: Bool = load("showRAM", true) { didSet { save("showRAM", showRAM) } }
     /// Saniye: 1 | 2 | 5
     @Published var refreshInterval: Double = load("refreshInterval", 2) { didSet { save("refreshInterval", refreshInterval) } }
     @Published var ramWarn: Double = load("ramWarn", 0.85) { didSet { save("ramWarn", ramWarn) } }
     @Published var cpuWarn: Double = load("cpuWarn", 0.90) { didSet { save("cpuWarn", cpuWarn) } }
-    @Published var showSwapDisk: Bool = load("showSwapDisk", true) { didSet { save("showSwapDisk", showSwapDisk) } }
     @Published var topProcessCount: Int = load("topProcessCount", 6) { didSet { save("topProcessCount", topProcessCount) } }
 
     // MARK: Export
@@ -120,7 +90,6 @@ final class Settings: ObservableObject {
     // MARK: Temizlik
     /// Saat: 0 = otomatik tarama kapalı
     @Published var cleanerScanHours: Double = load("cleanerScanHours", 1) { didSet { save("cleanerScanHours", cleanerScanHours) } }
-    @Published var showCleanerInFooter: Bool = load("showCleanerInFooter", true) { didSet { save("showCleanerInFooter", showCleanerInFooter) } }
 
     // MARK: Takvim ve hava
     @Published var showCalendar: Bool = load("showCalendar", true) { didSet { save("showCalendar", showCalendar) } }
@@ -181,9 +150,7 @@ final class Settings: ObservableObject {
     @Published var dayTheme: String = load("dayTheme", "cover") { didSet { save("dayTheme", dayTheme) } }
     @Published var nightTheme: String = load("nightTheme", "night") { didSet { save("nightTheme", nightTheme) } }
 
-    // MARK: Bağlam, pano, hızlı not
-    /// Kapalı notch: "context" (bağlama göre tek öğe) | "classic" (kanat listeleri / döngü)
-    @Published var collapsedMode: String = load("collapsedMode", "context") { didSet { save("collapsedMode", collapsedMode) } }
+    // MARK: Pano, hızlı not
     /// Pano geçmişini tut
     @Published var clipboardEnabled: Bool = load("clipboardEnabled", true) { didSet { save("clipboardEnabled", clipboardEnabled) } }
     /// ⌥N ile Beyin'e hızlı not
@@ -192,47 +159,12 @@ final class Settings: ObservableObject {
     // MARK: Gelişmiş
     @Published var debugLog: Bool = load("debugLog", false) { didSet { save("debugLog", debugLog) } }
 
-    /// Tüm ayarları varsayılana döndürür (uygulama yeniden başlatılınca tam uygulanır).
-    /// Sürüm geçişi: v0.4'te kapalı notch varsayılanları değişti (simge+sayı, dar kanatlar, siyahın tamamı açar).
+    /// Sürüm geçişleri. Kaldırılan ayarların anahtarları v10'da UserDefaults'tan silinir.
     func migrate() {
         let v = Settings.d.integer(forKey: "settingsVersion")
-        if v < 4 {
-            indicatorStyle = "iconNumber"
-            wingsPassThrough = false
-            leftWing = ["cpu"]
-            rightWing = []
-            Settings.d.set(4, forKey: "settingsVersion")
-        }
-        if Settings.d.integer(forKey: "settingsVersion") < 5 {
-            // v0.8: menü çubuğunda yalnız Cove simgesi; simge denetim masasını açar
-            liveItems = []
-            menuIconOpensNotch = false
-            Settings.d.set(5, forKey: "settingsVersion")
-        }
-        if Settings.d.integer(forKey: "settingsVersion") < 6 {
-            // v0.9: müzik yokken kapalı notch daha dolu: sağ kanadın tamamı döner (saat, hava,
-            // etkinlik, pil); mini grafikler ve alt kenar ışığı açık
-            wingCycle = true
-            rightWing = []
-            cycleItems = ["time", "weather", "event", "battery"]
-            showSparklines = true
-            glowLine = true
-            Settings.d.set(6, forKey: "settingsVersion")
-        }
-        if Settings.d.integer(forKey: "settingsVersion") < 7 {
-            // Yasir beğenmedi: alt kenar ışığı varsayılan kapalı (ayardan açılabilir)
-            glowLine = false
-            Settings.d.set(7, forKey: "settingsVersion")
-        }
-        if Settings.d.integer(forKey: "settingsVersion") < 8 {
-            // Kota özelliği kaldırıldı: artık bilinmeyen öğe kimlikleri tüm listelerden ve kayıtlı temalardan atılır
-            let wing = Set(CPWingItem.all)
-            leftWing = leftWing.filter(wing.contains)
-            rightWing = rightWing.filter(wing.contains)
-            cycleItems = cycleItems.filter(Set(CPWingItem.cyclable).contains)
+        if v < 8 {
+            // Kota özelliği kaldırıldı: kayıtlı temalardaki bilinmeyen ana sekme kartları atılır
             homeCards = Settings.validHomeCards(homeCards)
-            liveItems = liveItems.filter { LiveItem(rawValue: $0) != nil }
-            sections = sections.filter { $0 == "music" || $0 == "system" }
             var themes = customThemes
             for (name, look) in themes {
                 guard let cards = look["homeCards"] as? [String] else { continue }
@@ -243,12 +175,28 @@ final class Settings: ObservableObject {
             customThemes = themes
             Settings.d.set(8, forKey: "settingsVersion")
         }
-        if Settings.d.integer(forKey: "settingsVersion") < 9 {
-            // Kapalı notch varsayılanı: bağlama göre (eski kanat düzeni "Klasik" olarak seçilebilir)
-            collapsedMode = "context"
-            Settings.d.set(9, forKey: "settingsVersion")
+        if Settings.d.integer(forKey: "settingsVersion") < 10 {
+            // v10 sadeleştirme: ölü ayarlar, klasik kapalı notch, menü çubuğu canlı simgeleri ve alt kenar ışığı kalktı
+            for key in Settings.removedKeys { Settings.d.removeObject(forKey: key) }
+            for item in ["cpu", "ram", "music", "battery"] {
+                Settings.d.removeObject(forKey: "NSStatusItem Preferred Position cove.live.\(item)")
+                Settings.d.removeObject(forKey: "NSStatusItem Visible cove.live.\(item)")
+            }
+            var themes = customThemes
+            for (name, look) in themes {
+                themes[name] = look.filter { !Settings.removedKeys.contains($0.key) }
+            }
+            customThemes = themes
+            Settings.d.set(10, forKey: "settingsVersion")
         }
     }
+
+    /// v10'da kaldırılan ayar anahtarları (göçte UserDefaults'tan ve kayıtlı temalardan temizlenir)
+    private static let removedKeys: Set<String> = [
+        "leftWing", "rightWing", "wingCycle", "cycleItems", "cycleSeconds", "indicatorStyle", "showSparklines",
+        "showCPU", "showRAM", "collapsedMode", "glowLine", "glowBreathing", "sections", "showSwapDisk",
+        "showCleanerInFooter", "menuBarStyle", "liveItems", "liveMusicWhenPaused",
+    ]
 
     /// Ana sekme kartlarından bilinmeyenleri atar; 4'ten azsa pil / hava ile tamamlar.
     static func validHomeCards(_ cards: [String]) -> [String] {
@@ -268,14 +216,13 @@ final class Settings: ObservableObject {
     func lookSnapshot() -> [String: Any] {
         [
             "accent": accent, "notchTint": notchTint, "idleTint": idleTint,
-            "indicatorStyle": indicatorStyle, "statusColors": statusColors,
+            "statusColors": statusColors,
             "notchScale": notchScale, "panelSize": panelSize,
             "notchCornerRadius": notchCornerRadius, "notchShoulder": notchShoulder,
             "collapsedWingScale": collapsedWingScale, "notchShadow": notchShadow,
             "fontDesign": fontDesign, "cardOpacity": cardOpacity, "homeCards": homeCards,
             "menuBarIcon": menuBarIcon, "panelBackground": panelBackground,
             "musicLiveActivity": musicLiveActivity,
-            "showSparklines": showSparklines, "glowLine": glowLine, "glowBreathing": glowBreathing,
         ]
     }
 
@@ -290,7 +237,6 @@ final class Settings: ObservableObject {
         if let v = str("accent") { accent = v }
         if let v = str("notchTint") { notchTint = v }
         if let v = str("idleTint") { idleTint = v }
-        if let v = str("indicatorStyle") { indicatorStyle = v }
         if let v = bool("statusColors") { statusColors = v }
         if let v = num("notchScale") { notchScale = min(1.4, max(1.0, v)) }
         if let v = str("panelSize") { panelSize = v }
@@ -304,9 +250,6 @@ final class Settings: ObservableObject {
         if let v = str("menuBarIcon") { menuBarIcon = v }
         if let v = str("panelBackground") { panelBackground = v }
         if let v = bool("musicLiveActivity") { musicLiveActivity = v }
-        if let v = bool("showSparklines") { showSparklines = v }
-        if let v = bool("glowLine") { glowLine = v }
-        if let v = bool("glowBreathing") { glowBreathing = v }
     }
 
     static let presetIDs = ["cover", "minimal", "editor", "night", "vivid"]
@@ -316,9 +259,8 @@ final class Settings: ObservableObject {
         var l = defaults.lookSnapshot()
         switch id {
         case "minimal":
-            l["notchTint"] = "black"; l["indicatorStyle"] = "ring"; l["notchShadow"] = false
+            l["notchTint"] = "black"; l["notchShadow"] = false
             l["collapsedWingScale"] = 0.8; l["statusColors"] = false; l["accent"] = "white"
-            l["glowLine"] = false; l["showSparklines"] = false
         case "editor":
             l["accent"] = "green"
         case "night":
@@ -327,7 +269,7 @@ final class Settings: ObservableObject {
         case "vivid":
             l["accent"] = "purple"; l["notchTint"] = "cover"; l["notchScale"] = 1.25
         default: // "cover" (Kapaktan)
-            l["notchTint"] = "cover"; l["idleTint"] = "timeOfDay"; l["indicatorStyle"] = "iconNumber"
+            l["notchTint"] = "cover"; l["idleTint"] = "timeOfDay"
             l["panelBackground"] = "glass"
         }
         return l
@@ -339,9 +281,6 @@ final class Settings: ObservableObject {
         switch id {
         case "editor":
             exportMode = true; exportAutoExpand = true; exportSuggestClose = true
-            sections = ["system", "music"]
-        case "vivid":
-            haptics = true
         default: break
         }
         activeTheme = id

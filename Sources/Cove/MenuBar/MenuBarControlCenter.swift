@@ -394,6 +394,18 @@ private struct CCNowPlayingModule: View {
 
 // MARK: - Göstergeler
 
+/// Büyük yüzde: küçük "%" önde (Türkçe yazım), rakam yuvarlak ve sabit genişlikte.
+struct MBBigPercent: View {
+    var value: Int?
+    var size: CGFloat = 26
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 1) {
+            Text("%").font(.system(size: size * 0.5, weight: .medium, design: .rounded)).foregroundStyle(Palette.dim)
+            Text(value.map(String.init) ?? "–").font(.system(size: size, weight: .semibold, design: .rounded)).monospacedDigit()
+        }
+    }
+}
+
 private struct CCStatsRow: View {
     @ObservedObject var system: SystemMonitor
     @ObservedObject var settings: Settings

@@ -16,27 +16,13 @@ enum WingLayout {
     /// Kanat başına toplam iç pay (kamera tarafı + dış taraf)
     static let padding: CGFloat = 8
 
-    /// Bir öğenin kapalı notch'taki sabit genişliği
-    /// Mini grafik (34 pt) + aradaki boşluk
-    static let sparkExtra: CGFloat = 38
-    static let sparkWidth: CGFloat = 34
-
-    /// Bu öğenin yanında mini grafik çizilir mi (yalnız simge+sayı biçiminde, geçmişi olan göstergeler)
-    static func hasSpark(_ id: String, style: String, enabled: Bool) -> Bool {
-        enabled && style == "iconNumber" && (id == "cpu" || id == "ram")
-    }
-
-    static func width(_ id: String, style: String, spark: Bool = false) -> CGFloat {
-        hasSpark(id, style: style, enabled: spark) ? baseWidth(id, style: style) + sparkExtra : baseWidth(id, style: style)
-    }
-
+    /// Bir öğenin kapalı notch'taki sabit genişliği.
     /// Genişlikler 11,5 pt yazıyla ölçüldü; dar kalınca metin "22:…" diye kesiliyordu.
-    static func baseWidth(_ id: String, style: String) -> CGFloat {
+    static func baseWidth(_ id: String) -> CGFloat {
         switch id {
         case "artwork": return 20
         case "music": return 16
         case "weather": return 46
-        case "event": return 46
         case "time": return 44
         // Bağlama göre kapalı notch öğeleri
         case "ctxExport": return 48
@@ -45,29 +31,22 @@ enum WingLayout {
         case "ctxDisk": return 60
         case "ctxClip", "ctxBell": return 36
         case "ctxBattery": return 46
-        default: break
-        }
-        switch style {
-        case "iconNumber": return id == "battery" ? 38 : 30
-        case "number": return 22
-        case "bar": return 22
-        default: return 16   // ring, dot
+        default: return 30
         }
     }
 
-    /// Öğe listesinin kanat genişliği; boşsa 0. `slot`: döngü yuvasının genişliği.
+    /// Öğe listesinin kanat genişliği; boşsa 0. `slot`: müzik başlığı kutusunun genişliği.
     /// `scale`: kapalı kanat çarpanı; sabit öğe genişliklerini ve aralıkları ölçekler (müzik başlığı/yuva hariç)
-    static func wingWidth(_ ids: [String], style: String, slot: CGFloat? = nil, scale: CGFloat = 1,
-                          spark: Bool = false) -> CGFloat {
-        var widths = ids.map { itemWidth($0, style: style, scale: scale, spark: spark) }
+    static func wingWidth(_ ids: [String], slot: CGFloat? = nil, scale: CGFloat = 1) -> CGFloat {
+        var widths = ids.map { itemWidth($0, scale: scale) }
         if let slot { widths.append(slot) }
         guard !widths.isEmpty else { return 0 }
         return (widths.reduce(0, +) + spacing * scale * CGFloat(widths.count - 1) + padding).rounded()
     }
 
     /// Çarpan uygulanmış öğe genişliği (görünüm ve denetleyici aynı değeri kullanır)
-    static func itemWidth(_ id: String, style: String, scale: CGFloat, spark: Bool = false) -> CGFloat {
-        let w = width(id, style: style, spark: spark)
+    static func itemWidth(_ id: String, scale: CGFloat) -> CGFloat {
+        let w = baseWidth(id)
         return scale == 1 ? w : (w * scale).rounded()
     }
 
@@ -113,27 +92,13 @@ enum WingLayout {
         musicArtist(t).isEmpty ? 0 : min(musicArtistNatural(t), musicArtistMax)
     }
 
-    static func isVisible(_ id: String, state: AppState, battery: BatteryMonitor, now: Date) -> Bool {
+    /// Export göstergesi görünür mü: iş sürüyor ya da yeni bitti (10 sn)
+    static func exportVisible(state: AppState, now: Date) -> Bool {
         let s = state.settings
-        switch id {
-        case "cpu": return s.showCPU
-        case "ram": return s.showRAM
-        case "disk", "swap", "time": return true
-        case "music":
-            guard s.showMusic, let t = state.nowPlaying.track else { return false }
-            return s.allows(t)
-        case "export":
-            guard s.exportMode else { return false }
-            if state.export.job != nil { return true }
-            if s.exportFinishFlash, let at = state.export.finishedAt { return now.timeIntervalSince(at) < 10 }
-            return false
-        case "battery": return battery.percent != nil
-        case "weather": return state.weather.current != nil
-        case "event":
-            guard let e = state.calendar.nextEvent else { return false }
-            return e.isOngoing || e.start.timeIntervalSince(now) <= 24 * 3600
-        default: return false
-        }
+        guard s.exportMode else { return false }
+        if state.export.job != nil { return true }
+        if s.exportFinishFlash, let at = state.export.finishedAt { return now.timeIntervalSince(at) < 10 }
+        return false
     }
 
     // MARK: Bağlama göre
@@ -173,14 +138,6 @@ enum WingLayout {
         if s < 3600 { return "\(s / 60) dk" }
         return String(format: "%d:%02d", s / 3600, (s % 3600) / 60)
     }
-
-    /// Sıradaki etkinliğe kalan süre: "şimdi" / "45dk" / "3sa"
-    static func eventText(_ e: UpcomingEvent, now: Date) -> String {
-        let m = Int(e.start.timeIntervalSince(now) / 60)
-        if e.isOngoing || m <= 0 { return "şimdi" }
-        if m < 60 { return "\(m)dk" }
-        return "\(m / 60)sa"
-    }
 }
 
 // MARK: - Kapalı notch
@@ -198,14 +155,12 @@ struct CollapsedNotch: View {
     var body: some View {
         let wing = model.wingWidth
         HStack(spacing: 0) {
-            WingView(items: model.leftItems, cycleItem: nil, slotWidth: 0, titleWidth: model.musicTitleWidth,
-                     scale: model.wingScale, mirrored: false,
+            WingView(items: model.leftItems, titleWidth: model.musicTitleWidth, scale: model.wingScale,
                      state: state, battery: model.battery, ambience: model.ambience)
                 .frame(width: wing)
             Color.clear.frame(width: model.notchWidth)
             HStack(spacing: 0) {
-                WingView(items: model.rightItems, cycleItem: model.cycleItem, slotWidth: model.cycleSlotWidth, titleWidth: model.musicArtistWidth,
-                         scale: model.wingScale, mirrored: true,
+                WingView(items: model.rightItems, titleWidth: model.musicArtistWidth, scale: model.wingScale,
                          state: state, battery: model.battery, ambience: model.ambience)
                     .frame(maxWidth: .infinity)
                 if model.privacyDots > 0 {
@@ -217,14 +172,6 @@ struct CollapsedNotch: View {
             .frame(width: wing)
         }
         .frame(height: model.notchHeight)   // içerik donanım çentiği yüksekliğinde dikey ortalı
-        .overlay(alignment: .bottom) {
-            // Alt kenarda ışık çizgisi (gövdenin alt yaylarından 18 pt içeride)
-            if settings.glowLine && model.appMode != "minimal" {
-                NotchGlowLine(system: state.system, ambience: model.ambience, settings: settings)
-                    .frame(height: GlowLineNSView.glowHeight + 3)
-                    .padding(.horizontal, 18)
-            }
-        }
         .padding(.horizontal, model.collapsedShoulder)
         // Görünen siyahın tamamı tıklanabilir (omuzlar dahil; dış dolgu RootView'da)
         .contentShape(Rectangle())
@@ -232,95 +179,48 @@ struct CollapsedNotch: View {
     }
 }
 
-/// Bir kanattaki göstergeler, ayardaki sırayla. `cycleItem` sağ kanadın sonundaki döngü yuvası.
+/// Bir kanattaki göstergeler, denetleyicinin hesapladığı sırayla.
 struct WingView: View {
     let items: [String]
-    let cycleItem: String?
-    let slotWidth: CGFloat
     let titleWidth: CGFloat
     let scale: CGFloat
-    /// Sağ kanat: mini grafik göstergenin önünde (ayna)
-    let mirrored: Bool
     let state: AppState
     @ObservedObject var system: SystemMonitor
     @ObservedObject var player: NowPlayingService
     @ObservedObject var export: ExportMonitorService
     @ObservedObject var weather: WeatherService
-    @ObservedObject var calendar: CalendarService
     @ObservedObject var battery: BatteryMonitor
     @ObservedObject var settings: Settings
     @ObservedObject var ambience: NotchAmbience
     @ObservedObject var clipboard: ClipboardHistory
     @ObservedObject var notifications: NotificationMirror
 
-    init(items: [String], cycleItem: String?, slotWidth: CGFloat, titleWidth: CGFloat, scale: CGFloat = 1,
-         mirrored: Bool = false,
+    init(items: [String], titleWidth: CGFloat, scale: CGFloat = 1,
          state: AppState, battery: BatteryMonitor, ambience: NotchAmbience) {
-        self.items = items; self.cycleItem = cycleItem; self.slotWidth = slotWidth; self.titleWidth = titleWidth
-        self.scale = scale; self.mirrored = mirrored
+        self.items = items; self.titleWidth = titleWidth
+        self.scale = scale
         self.ambience = ambience
         self.state = state
         system = state.system; player = state.nowPlaying
-        export = state.export; weather = state.weather; calendar = state.calendar
+        export = state.export; weather = state.weather
         self.battery = battery; settings = state.settings
         clipboard = state.clipboard; notifications = state.notifications
     }
 
     var body: some View {
-        let style = settings.indicatorStyle
         HStack(spacing: WingLayout.spacing * scale) {
             ForEach(items, id: \.self) { id in
                 item(id).frame(width: (id == "musicTitle" || id == "musicArtist") ? titleWidth
-                               : WingLayout.itemWidth(id, style: style, scale: scale, spark: settings.showSparklines))
-            }
-            if let c = cycleItem {
-                ZStack {
-                    item(c)
-                        .id(c)
-                        .transition(.modifier(active: FocusPull(blur: 5, opacity: 0, scale: 0.9, anchor: .center),
-                                              identity: .identityCenter))
-                }
-                .frame(width: slotWidth)
+                               : WingLayout.itemWidth(id, scale: scale))
             }
         }
     }
 
     @ViewBuilder private func item(_ id: String) -> some View {
-        let style = settings.indicatorStyle
         switch id {
-        case "cpu":
-            let c = settings.level(system.cpuFraction, warnAt: settings.cpuWarn)
-            sparked(id, color: c) {
-                Indicator(fraction: system.cpuFraction, color: c, style: style, symbol: "cpu")
-            }
-        case "ram":
-            let c = settings.level(system.memoryFraction, warnAt: settings.ramWarn)
-            sparked(id, color: c) {
-                Indicator(fraction: system.memoryFraction, color: c, style: style, symbol: "memorychip")
-            }
-        case "disk":
-            Indicator(fraction: system.diskUsedFraction, color: settings.level(system.diskUsedFraction, warnAt: 0.9),
-                      style: style, symbol: "internaldrive")
-        case "swap":
-            let f = system.memoryTotalBytes == 0 ? 0 : Double(system.swapUsedBytes) / Double(system.memoryTotalBytes)
-            Indicator(fraction: f, color: settings.level(f, warnAt: 0.5), style: style, symbol: "arrow.left.arrow.right")
-        case "battery":
-            if let p = battery.percent {
-                let f = Double(p) / 100
-                Indicator(fraction: f, color: battery.isCharging ? Palette.ok : settings.level(1 - f, warnAt: 0.85),
-                          style: style, symbol: battery.symbol)
-            }
         case "weather":
             if let w = weather.current {
                 IconText(symbol: w.sfSymbol, text: settings.temperature(w.temperatureC), color: .white.opacity(0.92))
-            }
-        case "event":
-            if let e = calendar.nextEvent {
-                TimelineView(.everyMinute) { ctx in
-                    let soon = e.isOngoing || e.start.timeIntervalSince(ctx.date) <= 10 * 60
-                    IconText(symbol: "calendar", text: WingLayout.eventText(e, now: ctx.date),
-                             color: soon ? Palette.warn : .white.opacity(0.92))
-                }
             }
         case "time":
             TimelineView(.everyMinute) { ctx in
@@ -348,7 +248,9 @@ struct WingView: View {
             }
         case "export":
             if let job = export.job {
-                Indicator(fraction: job.progress ?? 0.25, color: settings.accentColor, style: style, symbol: "square.and.arrow.up")
+                IconText(symbol: "square.and.arrow.up",
+                         text: "\(Int((max(0, min(1, job.progress ?? 0.25)) * 100).rounded()))",
+                         color: settings.accentColor)
             } else if export.finishedAt != nil {
                 Image(systemName: export.lastFinishedSucceeded ? "checkmark.circle.fill" : "xmark.circle.fill")
                     .font(.system(size: 13))
@@ -394,28 +296,6 @@ struct WingView: View {
             }
         default:
             EmptyView()
-        }
-    }
-
-    /// Göstergenin yanına mini grafik ekler (ayar açık ve biçim uygunsa). Sol kanatta sayıdan sonra,
-    /// sağ kanatta simgeden önce.
-    @ViewBuilder private func sparked<V: View>(_ id: String, color: Color, @ViewBuilder _ content: () -> V) -> some View {
-        let style = settings.indicatorStyle
-        if WingLayout.hasSpark(id, style: style, enabled: settings.showSparklines) {
-            let chart = SparkCell(id: id, color: color, history: SparkHistory.shared)
-                .frame(width: (WingLayout.sparkWidth * scale).rounded(), height: 12)
-            let base = WingLayout.itemWidth(id, style: style, scale: scale)
-            HStack(spacing: (WingLayout.sparkExtra - WingLayout.sparkWidth) * scale) {
-                if mirrored {
-                    chart
-                    content().frame(width: base)
-                } else {
-                    content().frame(width: base)
-                    chart
-                }
-            }
-        } else {
-            content()
         }
     }
 
@@ -471,44 +351,6 @@ struct IconText: View {
         .foregroundStyle(color)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
-    }
-}
-
-/// Kapalı notch göstergesi: simge+sayı / halka / sayı / çubuk / nokta.
-struct Indicator: View {
-    var fraction: Double
-    var color: Color
-    var style: String
-    var symbol: String? = nil
-    var pulse = false
-
-    var body: some View {
-        switch style {
-        case "iconNumber":
-            if let symbol {
-                IconText(symbol: symbol, text: percentText, color: color)
-            } else {
-                number
-            }
-        case "number":
-            number
-        case "bar":
-            Bar(fraction: fraction, color: color, height: 4).frame(width: 18)
-        case "dot":
-            Circle().fill(color).frame(width: 8, height: 8)
-        default:
-            Ring(fraction: fraction, color: color, pulse: pulse).frame(width: 14, height: 14)
-        }
-    }
-
-    private var percentText: String { "\(Int((max(0, min(1, fraction)) * 100).rounded()))" }
-
-    private var number: some View {
-        Text(percentText)
-            .font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit()
-            .foregroundStyle(color)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
     }
 }
 

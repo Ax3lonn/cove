@@ -138,55 +138,8 @@ struct CPNotchMock: View {
 
     // MARK: Ölçüler
 
-    private func itemWidth(_ id: String) -> CGFloat {
-        baseItemWidth(id) + (spark(id) ? WingLayout.sparkExtra : 0)
-    }
-
-    private func spark(_ id: String) -> Bool {
-        WingLayout.hasSpark(id, style: settings.indicatorStyle, enabled: settings.showSparklines)
-    }
-
-    private func baseItemWidth(_ id: String) -> CGFloat {
-        switch id {
-        case "music": return 16
-        case "weather", "time": return 34
-        case "event": return 36
-        default: break
-        }
-        switch settings.indicatorStyle {
-        case "iconNumber": return id == "battery" ? 38 : 30
-        case "number", "bar": return 22
-        default: return 16
-        }
-    }
-
-    private func wingWidth(_ ids: [String]) -> CGFloat {
-        guard !ids.isEmpty else { return 0 }
-        let w = ids.map(itemWidth).reduce(0, +) + 8 * CGFloat(ids.count - 1) + 16
-        return (w * settings.collapsedWingScale).rounded()
-    }
-
-    /// Sağ kanat: döngü modunda son öğe yerine döngünün ilk öğesi (sağ kanat boşsa kanadın tamamı);
-    /// yuva en geniş döngü öğesi kadar yer tutar
-    private var rightIDs: [String] {
-        guard settings.wingCycle else { return settings.rightWing }
-        var r = settings.rightWing
-        if !r.isEmpty { r.removeLast() }
-        if let c = settings.cycleItems.first(where: { !settings.leftWing.contains($0) && !r.contains($0) }) { r.append(c) }
-        return r
-    }
-
-    private var rightWingWidth: CGFloat {
-        guard settings.wingCycle else { return wingWidth(settings.rightWing) }
-        var fixed = settings.rightWing
-        if !fixed.isEmpty { fixed.removeLast() }
-        let slot = settings.cycleItems.map(itemWidth).max() ?? 0
-        guard slot > 0 else { return wingWidth(fixed) }
-        let w = fixed.map(itemWidth).reduce(0, +) + slot + 8 * CGFloat(fixed.count) + 16
-        return (w * settings.collapsedWingScale).rounded()
-    }
-
-    private var collapsedWing: CGFloat { max(wingWidth(settings.leftWing), rightWingWidth) }
+    /// Bağlama göre kapalı notch: her kanatta tek öğe (saat / hava); öğe 34 pt + iç pay 16 pt
+    private var collapsedWing: CGFloat { ((34 + 16) * settings.collapsedWingScale).rounded() }
     private var collapsedShoulder: CGFloat { (settings.notchShoulder * 8 / 14).rounded() }
 
     private var expandedSize: CGSize {
@@ -280,14 +233,11 @@ struct CPNotchMock: View {
         switch mode {
         case .closed:
             HStack(spacing: 0) {
-                wing(settings.leftWing, mirrored: false).frame(width: collapsedWing, alignment: .leading)
+                text(CPFormat.time(Date())).padding(.horizontal, 8).frame(width: collapsedWing, alignment: .leading)
                 Spacer(minLength: Self.cameraWidth)
-                wing(rightIDs, mirrored: true).frame(width: collapsedWing, alignment: .trailing)
+                text("18°").padding(.horizontal, 8).frame(width: collapsedWing, alignment: .trailing)
             }
             .frame(height: Self.barHeight)
-            .overlay(alignment: .bottom) {
-                if settings.glowLine { glowLine.padding(.horizontal, 18) }
-            }
         case .notification:
             notification
         case .open:
@@ -297,28 +247,6 @@ struct CPNotchMock: View {
         }
     }
 
-    private func wing(_ ids: [String], mirrored: Bool) -> some View {
-        HStack(spacing: 8 * settings.collapsedWingScale) {
-            ForEach(ids, id: \.self) { item($0, mirrored: mirrored) }
-        }
-        .padding(.horizontal, 8)
-    }
-
-    /// Alt kenar ışığı (önizlemede durağan: nefes yok)
-    private var glowLine: some View {
-        let (c1, c2) = NotchGlow.colors(base: NotchGlow.previewBase(settings), ram: system.memoryFraction,
-                                        settings: settings)
-        let g = LinearGradient(stops: [.init(color: c1.opacity(0), location: 0), .init(color: c1, location: 0.22),
-                                       .init(color: c2, location: 0.78), .init(color: c2.opacity(0), location: 1)],
-                               startPoint: .leading, endPoint: .trailing)
-        return ZStack(alignment: .bottom) {
-            Rectangle().fill(g).frame(height: 6).blur(radius: 3).opacity(0.55)
-            Capsule().fill(g).frame(height: 2).padding(.bottom, 1)
-        }
-        .frame(height: 9)
-        .animation(.easeInOut(duration: 0.6), value: "\(c1)\(c2)")
-    }
-
     private func fraction(_ id: String) -> Double? {
         switch id {
         case "cpu": return system.cpuFraction
@@ -326,7 +254,6 @@ struct CPNotchMock: View {
         case "disk": return system.diskUsedFraction
         case "swap": return system.memoryTotalBytes == 0 ? 0 : min(1, Double(system.swapUsedBytes) / Double(system.memoryTotalBytes))
         case "battery": return 0.82
-        case "export": return 0.4
         default: return nil
         }
     }
@@ -336,52 +263,8 @@ struct CPNotchMock: View {
         switch id {
         case "cpu": return Palette.level(f, warnAt: settings.cpuWarn)
         case "ram": return Palette.level(f, warnAt: settings.ramWarn)
-        case "export": return Palette.export
         case "battery": return f < 0.2 ? Palette.crit : Palette.ok
         default: return Palette.level(f)
-        }
-    }
-
-    @ViewBuilder
-    private func item(_ id: String, mirrored: Bool = false) -> some View {
-        switch id {
-        case "music":
-            EqualizerIcon(playing: nowPlaying.track?.isPlaying == true)
-        case "weather":
-            text("18°")
-        case "time":
-            text(CPFormat.time(Date()))
-        case "event":
-            text("25 dk")
-        default:
-            if let f = fraction(id) {
-                let c = color(id, f)
-                switch settings.indicatorStyle {
-                case "number":
-                    text("\(Int((f * 100).rounded()))", color: c)
-                case "bar":
-                    Bar(fraction: f, color: c, height: 4).frame(width: 22)
-                case "dot":
-                    Circle().fill(c).frame(width: 7, height: 7)
-                case "ring":
-                    Ring(fraction: f, color: c, lineWidth: 2.4).frame(width: 14, height: 14)
-                default:
-                    let indicator = HStack(spacing: 3) {
-                        Image(systemName: CPWingItem.symbol(id)).font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(c)
-                        text("\(Int((f * 100).rounded()))")
-                    }
-                    if spark(id) {
-                        let chart = SparkCell(id: id, color: c, history: SparkHistory.shared)
-                            .frame(width: WingLayout.sparkWidth, height: 12)
-                        HStack(spacing: 4) {
-                            if mirrored { chart; indicator } else { indicator; chart }
-                        }
-                    } else {
-                        indicator
-                    }
-                }
-            }
         }
     }
 

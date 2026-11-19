@@ -73,9 +73,6 @@ final class NotchModel: ObservableObject {
     /// Şu an görünen kanat öğeleri (denetleyici hesaplar; yalnız değişince yayınlanır)
     @Published var leftItems: [String] = []
     @Published var rightItems: [String] = []
-    /// Döngü modunda sağ kanadın son yuvasındaki öğe ve yuvanın sabit genişliği
-    @Published var cycleItem: String?
-    @Published var cycleSlotWidth: CGFloat = 0
     /// Müzik canlı etkinliğinde sol kanattaki "Başlık · Sanatçı" kutusunun genişliği (yoksa 0)
     @Published var musicTitleWidth: CGFloat = 0
     @Published var musicArtistWidth: CGFloat = 0
@@ -197,9 +194,6 @@ final class NotchController {
     private var isHidden: Bool { hiddenForFullscreen || hiddenForRule }
     private var pinnedUntil: Date?        // export otomatik açılması gibi geçici açık tutma
     private var pinnedByMenuBar = false   // menü çubuğu simgesiyle açıldı: imleç girince olağan kurallar
-    private var cycleTimer: Timer?
-    private var cycleInterval: Double = 0
-    private var cycleIndex = 0
     private var peekTimer: Timer?           // yalnız bir göz atma görünürken kurulu
     private var noteHotKey: GlobalHotKey?
     private var noteKeyMonitor: Any?
@@ -290,7 +284,6 @@ final class NotchController {
         // Kanat içeriği verilere bağlı (ör. hava verisi yokken hava gizli): servisler değişince
         // görünen öğeleri yeniden hesapla. Değer aynıysa model yayın yapmaz.
         model.battery.start()
-        SparkHistory.shared.start(system: state.system)
         model.ambience.start(state: state, expanded: model.$expanded.eraseToAnyPublisher())
         let sources: [AnyPublisher<Void, Never>] = [
             state.system.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
@@ -389,27 +382,20 @@ final class NotchController {
     /// Görünen öğeleri ve kanat genişliklerini hesapla; yalnız değişeni yaz.
     private func updateWings() {
         let now = Date()
-        let style = settings.indicatorStyle
         let k = model.wingScale
-        let spark = settings.showSparklines
         let battery = model.battery
-        func visible(_ ids: [String]) -> [String] {
-            var seen = Set<String>()
-            return ids.filter { seen.insert($0).inserted && WingLayout.isVisible($0, state: state, battery: battery, now: now) }
-        }
+        let exportActive = WingLayout.exportVisible(state: state, now: now)
 
         var left: [String]
         var right: [String]
-        var candidates: [String] = []
         var titleWidth: CGFloat = 0
         var artistWidth: CGFloat = 0
-        let context = settings.collapsedMode != "classic"
-        if context, !visible(["export"]).isEmpty {
+        if exportActive {
             // Bağlama göre: export her şeyin önünde (solda yüzde, sağda kalan süre)
             left = ["ctxExport"]
             right = state.export.job?.remaining != nil ? ["ctxExportTime"] : WingLayout.contextRight(state, battery: battery)
         } else if WingLayout.musicLive(state) {
-            // Canlı etkinlik: solda kapak, sağda ses dalgası (export sürüyorsa export önde)
+            // Canlı etkinlik: solda kapak, sağda ses dalgası
             // Ayar açıksa kapağın yanında kayan "Başlık · Sanatçı"
             if settings.musicTitleInNotch, let t = state.nowPlaying.track {
                 left = ["artwork", "musicTitle"]
@@ -417,56 +403,36 @@ final class NotchController {
             } else {
                 left = ["artwork"]
             }
-            if visible(["export"]).isEmpty {
-                // Sağ kanat: sanatçı + ses dalgası (sol kanattaki şarkı adıyla dengeli dolar)
-                if settings.musicTitleInNotch, let t = state.nowPlaying.track, WingLayout.musicArtistBox(t) > 0 {
-                    right = ["musicArtist", "music"]
-                    artistWidth = WingLayout.musicArtistBox(t)
-                } else {
-                    right = ["music"]
-                }
+            // Sağ kanat: sanatçı + ses dalgası (sol kanattaki şarkı adıyla dengeli dolar)
+            if settings.musicTitleInNotch, let t = state.nowPlaying.track, WingLayout.musicArtistBox(t) > 0 {
+                right = ["musicArtist", "music"]
+                artistWidth = WingLayout.musicArtistBox(t)
             } else {
-                right = ["export"]
+                right = ["music"]
             }
-        } else if context {
+        } else {
             // Bağlama göre: her kanatta tek öğe (uyarı / saat; yeni pano / bildirim / hava / pil)
             left = WingLayout.contextLeft(state)
             right = WingLayout.contextRight(state, battery: battery)
-        } else {
-            left = visible(settings.leftWing)
-            var r = settings.rightWing
-            if settings.wingCycle {
-                if !r.isEmpty { r.removeLast() }
-                right = visible(r)
-                let shown = Set(left + right)
-                candidates = visible(settings.cycleItems).filter { !shown.contains($0) }
-            } else {
-                right = visible(r)
-            }
         }
 
         switch model.appMode {
         case "minimal":
             // İnce notch: kanatlarda öğe yok
-            left = []; right = []; candidates = []; titleWidth = 0; artistWidth = 0
+            left = []; right = []; titleWidth = 0; artistWidth = 0
         case "export":
             // Export odağı: iş sürüyorsa sağ kanatta export durumu önde
             if state.export.job != nil, !right.contains("export"), !left.contains("ctxExport") {
                 if WingLayout.musicLive(state) { right = ["export"]; artistWidth = 0 }
                 else { right = ["export"] + right }
-                candidates.removeAll { $0 == "export" }
             }
         default: break
         }
 
-        let cycle: String? = candidates.isEmpty ? nil : candidates[cycleIndex % candidates.count]
-        // Yuva en geniş adayın genişliğinde: öğe değişince notch zıplamaz (sağ kanat boşsa yuva kanadın tamamı)
-        let slot: CGFloat? = candidates.isEmpty ? nil
-            : (candidates.map { WingLayout.width($0, style: style, spark: spark) }.max()! * k).rounded()
-        let lw = WingLayout.wingWidth(left.filter { $0 != "musicTitle" }, style: style,
-                                      slot: titleWidth > 0 ? titleWidth : nil, scale: k, spark: spark)
-        var rw = WingLayout.wingWidth(right.filter { $0 != "musicArtist" }, style: style,
-                                      slot: artistWidth > 0 ? artistWidth : slot, scale: k, spark: spark)
+        let lw = WingLayout.wingWidth(left.filter { $0 != "musicTitle" },
+                                      slot: titleWidth > 0 ? titleWidth : nil, scale: k)
+        var rw = WingLayout.wingWidth(right.filter { $0 != "musicArtist" },
+                                      slot: artistWidth > 0 ? artistWidth : nil, scale: k)
         // Kamera/mikrofon noktaları her modda sağ kanadın ucunda (minimal dahil)
         let dots = (state.privacy.cameraInUse ? 1 : 0) + (state.privacy.micInUse ? 1 : 0)
         if dots > 0 { rw += PrivacyDots.extraWidth(dots) }
@@ -474,15 +440,13 @@ final class NotchController {
         let spring = Animation.spring(response: 0.3, dampingFraction: 0.9)
         // Başlık girip çıkarken öğe değişimi de genişlikle aynı yayla akar
         let titleToggled = model.leftItems.contains("musicTitle") != left.contains("musicTitle")
-        // Bağlama göre modda öğe değişimi 0,25 sn çapraz geçiş
-        let itemAnim: Animation? = titleToggled ? spring : (context ? .easeInOut(duration: 0.25) : nil)
+        // Öğe değişimi 0,25 sn çapraz geçiş
+        let itemAnim: Animation = titleToggled ? spring : .easeInOut(duration: 0.25)
         withAnimation(itemAnim) {
             if model.leftItems != left { model.leftItems = left }
             if model.rightItems != right { model.rightItems = right }
         }
         if model.privacyDots != dots { withAnimation(.easeInOut(duration: 0.25)) { model.privacyDots = dots } }
-        if model.cycleItem != cycle { model.cycleItem = cycle }
-        if model.cycleSlotWidth != (slot ?? 0) { model.cycleSlotWidth = slot ?? 0 }
         if model.leftWingWidth != lw || model.rightWingWidth != rw || model.musicTitleWidth != titleWidth
             || model.musicArtistWidth != artistWidth {
             withAnimation(spring) {
@@ -492,29 +456,6 @@ final class NotchController {
                 if model.musicArtistWidth != artistWidth { model.musicArtistWidth = artistWidth }
             }
         }
-        updateCycleTimer(active: candidates.count > 1)
-    }
-
-    /// Döngü zamanlayıcısı yalnız döngü modu açıkken ve dönecek en az iki öğe varken çalışır.
-    private func updateCycleTimer(active: Bool) {
-        let interval = max(1, settings.cycleSeconds)
-        if !active {
-            cycleTimer?.invalidate(); cycleTimer = nil
-            return
-        }
-        if cycleTimer != nil && cycleInterval == interval { return }
-        cycleTimer?.invalidate()
-        cycleInterval = interval
-        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, !self.model.expanded else { return }
-                self.cycleIndex &+= 1
-                withAnimation(.easeInOut(duration: 0.25)) { self.updateWings() }
-            }
-        }
-        t.tolerance = 0.2
-        RunLoop.main.add(t, forMode: .common)
-        cycleTimer = t
     }
 
     /// Çentikli ekranı (yoksa ana ekranı) bul.

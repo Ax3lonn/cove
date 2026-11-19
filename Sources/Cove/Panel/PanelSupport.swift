@@ -41,9 +41,6 @@ enum CPAccent {
 }
 
 enum CPWingItem {
-    static let all = ["cpu", "ram", "disk", "swap", "battery", "weather", "event", "time", "music", "export"]
-    /// Döngü modunda gösterilebilecek öğeler
-    static let cyclable = ["time", "weather", "event", "battery", "cpu", "ram", "disk"]
     /// Açık notch ana sekme kartları
     static let homeCards = ["cpu", "ram", "disk", "swap", "battery", "weather"]
 
@@ -53,12 +50,8 @@ enum CPWingItem {
         case "ram": return "RAM"
         case "disk": return "Disk"
         case "swap": return "Swap"
-        case "music": return "Müzik"
-        case "export": return "Export"
         case "battery": return "Pil"
         case "weather": return "Hava durumu"
-        case "event": return "Sıradaki etkinlik"
-        case "time": return "Saat"
         default: return id
         }
     }
@@ -66,7 +59,6 @@ enum CPWingItem {
     static func short(_ id: String) -> String {
         switch id {
         case "weather": return "Hava"
-        case "event": return "Etkinlik"
         default: return label(id)
         }
     }
@@ -77,23 +69,9 @@ enum CPWingItem {
         case "ram": return "memorychip"
         case "disk": return "internaldrive"
         case "swap": return "arrow.left.arrow.right"
-        case "music": return "music.note"
-        case "export": return "square.and.arrow.up"
         case "battery": return "battery.75"
         case "weather": return "cloud.sun"
-        case "event": return "calendar"
-        case "time": return "clock"
         default: return "questionmark"
-        }
-    }
-}
-
-enum CPSection {
-    static func label(_ id: String) -> String {
-        switch id {
-        case "music": return "Müzik"
-        case "system": return "Sistem"
-        default: return id
         }
     }
 }
@@ -511,7 +489,7 @@ struct CPStatusRow: View {
     }
 }
 
-/// Seçilebilir çipler (ör. döngü öğeleri, ana sekme kartları). Seçim sırası korunur.
+/// Seçilebilir çipler (ana sekme kartları). Seçim sırası korunur.
 struct CPChipPicker: View {
     var options: [String]
     @Binding var selection: [String]

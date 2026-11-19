@@ -13,8 +13,8 @@ import CoveExport
 enum CPThemeCatalog {
     static let presets: [(id: String, name: String, detail: String)] = [
         ("cover", "Kapaktan", "Renk çalan şarkının kapağından, müzik yokken günün saatine göre."),
-        ("minimal", "Minimal", "Siyah, halka göstergeler, gölgesiz ince kanatlar."),
-        ("editor", "Editör", "Export modu ve otomatik açılma; sistem bölümü önde."),
+        ("minimal", "Minimal", "Siyah, gölgesiz, ince kanatlar."),
+        ("editor", "Editör", "Export modu ve otomatik açılma."),
         ("night", "Gece", "Kehribar tonlar, yuvarlak yazı, kısık kartlar."),
         ("vivid", "Canlı", "Mor vurgu, kapak rengi, daha büyük açık notch."),
     ]
@@ -151,11 +151,7 @@ struct CPThemeTab: View {
         }
 
         CPGroup(title: "Menü çubuğu",
-                description: "Cove simgesinin yanında isteğe bağlı canlı değerler (varsayılan kapalı).",
-                onReset: {
-                    settings.reset(\.menuBarIcon); settings.reset(\.liveItems)
-                    settings.reset(\.liveMusicWhenPaused); settings.reset(\.menuIconOpensNotch)
-                }) {
+                onReset: { settings.reset(\.menuBarIcon); settings.reset(\.menuIconOpensNotch) }) {
             CPRow(title: "Menü çubuğu simgesi") {
                 HStack(spacing: 4) {
                     ForEach(["circle.hexagongrid", "sparkles", "waveform", "square.grid.2x2", "capsule.portrait"], id: \.self) { s in
@@ -171,10 +167,6 @@ struct CPThemeTab: View {
                     }
                 }
             }
-            CPLiveItemsEditor(items: $settings.liveItems)
-            CPToggleRow("Duraklatılmış müziği de göster",
-                        subtitle: "Kapalıyken müzik simgesi yalnız çalarken görünür.",
-                        isOn: $settings.liveMusicWhenPaused)
             CPToggleRow("Cove simgesi notch'u açsın",
                         subtitle: "Kapalıyken sol tık denetim masasını açar. Sağ tık her zaman menüyü gösterir.",
                         isOn: $settings.menuIconOpensNotch)
@@ -282,7 +274,6 @@ struct CPThemeThumbnail: View {
         let corner = n("notchCornerRadius", 36) / 36 * 12
         let shoulder = n("notchShoulder", 14) / 14 * 5
         let wing = n("collapsedWingScale", 1)
-        let style = s("indicatorStyle", "iconNumber")
         let dot = b("statusColors", true) ? Palette.ok : CPAccent.color(accent)
         GeometryReader { g in
             ZStack(alignment: .top) {
@@ -291,9 +282,9 @@ struct CPThemeThumbnail: View {
                 ZStack(alignment: .top) {
                     LinearGradient(colors: [.black, tint], startPoint: .top, endPoint: .bottom)
                     HStack(spacing: 4 * wing) {
-                        ForEach(0..<2, id: \.self) { _ in indicator(style, dot) }
+                        ForEach(0..<2, id: \.self) { _ in indicator(dot) }
                         Spacer()
-                        ForEach(0..<2, id: \.self) { i in indicator(style, i == 0 ? CPAccent.color(accent) : dot) }
+                        ForEach(0..<2, id: \.self) { i in indicator(i == 0 ? CPAccent.color(accent) : dot) }
                     }
                     .padding(.horizontal, 6 + shoulder)
                     .frame(height: 12)
@@ -313,67 +304,8 @@ struct CPThemeThumbnail: View {
         }
     }
 
-    @ViewBuilder
-    private func indicator(_ style: String, _ c: Color) -> some View {
-        switch style {
-        case "ring": Circle().stroke(c, lineWidth: 1.5).frame(width: 6, height: 6)
-        case "dot": Circle().fill(c).frame(width: 4, height: 4)
-        case "bar": Capsule().fill(c).frame(width: 9, height: 2)
-        default: Capsule().fill(c).frame(width: 7, height: 4)
-        }
-    }
-}
-
-/// Canlı menü çubuğu simgeleri: aç/kapat ve sırala.
-struct CPLiveItemsEditor: View {
-    @Binding var items: [String]
-
-    private var ordered: [LiveItem] {
-        let on = items.compactMap(LiveItem.init(rawValue:))
-        return on + LiveItem.allCases.filter { !on.contains($0) }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Canlı simgeler").font(.system(size: 13))
-            ForEach(ordered, id: \.self) { kind in
-                let index = items.firstIndex(of: kind.rawValue)
-                HStack(spacing: 10) {
-                    Image(systemName: kind.symbol).frame(width: 18)
-                        .foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(kind.label)
-                        Text(kind.detail).font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let i = index {
-                        Button { move(i, -1) } label: { Image(systemName: "chevron.up") }
-                            .disabled(i == 0).help("Sola taşı")
-                        Button { move(i, 1) } label: { Image(systemName: "chevron.down") }
-                            .disabled(i == items.count - 1).help("Sağa taşı")
-                    }
-                    Toggle(kind.label, isOn: Binding(
-                        get: { index != nil },
-                        set: { on in
-                            if on { if !items.contains(kind.rawValue) { items.append(kind.rawValue) } }
-                            else { items.removeAll { $0 == kind.rawValue } }
-                        }))
-                        .labelsHidden().toggleStyle(.switch).controlSize(.mini)
-                }
-                .font(.system(size: 12.5))
-                .buttonStyle(.borderless)
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.white.opacity(index != nil ? 0.06 : 0.02)))
-            }
-        }
-        .padding(.vertical, 8)
-    }
-
-    private func move(_ i: Int, _ d: Int) {
-        let j = i + d
-        guard items.indices.contains(i), items.indices.contains(j) else { return }
-        items.swapAt(i, j)
+    private func indicator(_ c: Color) -> some View {
+        Capsule().fill(c).frame(width: 7, height: 4)
     }
 }
 

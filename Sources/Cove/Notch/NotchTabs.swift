@@ -7,7 +7,7 @@ import CoveNotify
 
 /// Açık notch'taki sekmeler.
 enum NotchTab: String, CaseIterable, Hashable {
-    case home, music, system, notifications, clipboard, controls, cleaner
+    case home, music, system, notifications, clipboard, shelf, controls, cleaner
 
     var icon: String {
         switch self {
@@ -16,6 +16,7 @@ enum NotchTab: String, CaseIterable, Hashable {
         case .system: return "cpu"
         case .notifications: return "bell"
         case .clipboard: return "doc.on.clipboard"
+        case .shelf: return "tray.full"
         case .controls: return "switch.2"
         case .cleaner: return "trash"
         }
@@ -27,6 +28,7 @@ enum NotchTab: String, CaseIterable, Hashable {
         case .system: return "Sistem"
         case .notifications: return "Bildirimler"
         case .clipboard: return "Pano"
+        case .shelf: return "Raf"
         case .controls: return "Denetim"
         case .cleaner: return "Temizlik"
         }
@@ -41,17 +43,20 @@ struct IslandTabBar: View {
     @ObservedObject var settings: Settings
     @ObservedObject var notifications: NotificationMirror
     @ObservedObject var clipboard: ClipboardHistory
+    @ObservedObject var shelf: ShelfStore
     @Namespace private var ns
 
     init(model: NotchModel, state: AppState) {
         self.model = model; self.state = state; settings = state.settings
         notifications = state.notifications
         clipboard = state.clipboard
+        shelf = state.shelf
     }
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach([NotchTab.home, .music, .system, .notifications, .clipboard], id: \.self) { tabItem($0) }
+            if settings.shelfEnabled { tabItem(.shelf) }
             Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 16).padding(.horizontal, 3)
             if settings.showControlTab { tabItem(.controls) }
             tabItem(.cleaner)
@@ -74,14 +79,20 @@ struct IslandTabBar: View {
         switch tab {
         case .notifications: return notifications.unreadCount
         case .clipboard: return settings.clipboardEnabled ? clipboard.unseenCount : 0
+        case .shelf: return shelf.items.count
         default: return 0
         }
     }
 
     private func tabItem(_ tab: NotchTab) -> some View {
-        IslandItem(icon: tab.icon, label: tab.title, selected: model.tab == tab,
+        let isShelf = tab == .shelf
+        let count = badge(tab)
+        return IslandItem(icon: tab.icon, label: tab.title, selected: model.tab == tab,
                    tint: nil, ns: ns,
-                   badge: badge(tab)) {
+                   badge: count,
+                   // Raf: etiket "Raf 4", sayı rozeti kırmızı değil nötr
+                   badgeColor: isShelf ? Color.white.opacity(0.28) : Palette.crit,
+                   help: isShelf ? (count > 0 ? "Raf \(count)" : "Raf") : nil) {
             guard model.tab != tab else { return }
             withAnimation(NotchMotion.tab(state.settings.animationSpeed)) { model.tab = tab }
         }
@@ -95,6 +106,8 @@ private struct IslandItem: View {
     let tint: Color?
     let ns: Namespace.ID
     var badge: Int = 0
+    var badgeColor: Color = Palette.crit
+    var help: String? = nil
     let action: () -> Void
     @StateObject private var hover = Box(false)
 
@@ -114,11 +127,11 @@ private struct IslandItem: View {
                 }
                 .contentShape(Capsule())
                 .overlay(alignment: .topTrailing) {
-                    if badge > 0 { UnreadBadge(count: badge).offset(x: -3, y: 1) }
+                    if badge > 0 { UnreadBadge(count: badge, color: badgeColor).offset(x: -3, y: 1) }
                 }
         }
         .buttonStyle(.plain)
-        .help(badge > 0 ? "\(label) (\(badge) yeni)" : label)
+        .help(help ?? (badge > 0 ? "\(label) (\(badge) yeni)" : label))
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover.value = h } }
     }
 

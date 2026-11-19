@@ -53,6 +53,13 @@ struct CPNotchTab: View {
                         isOn: $settings.quickNoteHotkey)
         }
 
+        CPGroup(title: "Dosya rafı",
+                description: "Rafa yalnız dosya yolu kaydedilir; asıl dosyaya dokunulmaz. Kayıt 24 saat sonra ya da dosya silinince/taşınınca düşer.",
+                onReset: { settings.reset(\.shelfEnabled) }) {
+            CPToggleRow("Dosya rafı", subtitle: "Notch'a dosya sürükleyince Rafa bırak ve AirDrop bölmeleri açılır.",
+                        isOn: $settings.shelfEnabled)
+        }
+
         CPGroup(title: "Açıkken", onReset: {
             settings.reset(\.notchScale); settings.reset(\.panelSize)
             settings.reset(\.homeCards); settings.reset(\.showFooter)

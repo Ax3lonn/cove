@@ -156,6 +156,10 @@ final class Settings: ObservableObject {
     /// ⌥N ile Beyin'e hızlı not
     @Published var quickNoteHotkey: Bool = load("quickNoteHotkey", true) { didSet { save("quickNoteHotkey", quickNoteHotkey) } }
 
+    // MARK: Dosya rafı
+    /// Notch'a dosya sürükleyince raf + AirDrop bölmeleri, Raf sekmesi ve kanat öğesi
+    @Published var shelfEnabled: Bool = load("shelfEnabled", true) { didSet { save("shelfEnabled", shelfEnabled) } }
+
     // MARK: Gelişmiş
     @Published var debugLog: Bool = load("debugLog", false) { didSet { save("debugLog", debugLog) } }
 

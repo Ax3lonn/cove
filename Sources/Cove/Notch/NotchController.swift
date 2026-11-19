@@ -27,11 +27,6 @@ final class NotchPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Odakta olmayan panelde ilk tıklama da düğmelere gitsin.
-final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
-
 /// Kapalı ile açık arasındaki geçici "göz atma" durumları; olaylarla açılır, kendiliğinden kapanır.
 enum NotchPeek: Equatable {
     /// Bluetooth cihazı bağlandı/ayrıldı: kanatlar genişler
@@ -85,6 +80,12 @@ final class NotchModel: ObservableObject {
     @Published var noteRecentCount = 0
     /// Açık notch'taki kalem düğmesi
     var onQuickNote: () -> Void = {}
+    /// Dosya sürüklemesi sürüyor: açık notch içeriği yerine Rafa bırak | AirDrop bölmeleri
+    @Published var dragging = false
+    /// Sürüklemenin üstünde olduğu bölme
+    @Published var dropZone: ShelfDropZone?
+    /// Raf döşemesinden dışarı sürükleme başladı (true) / bitti (false): notch o sürece kapanmasın
+    var onShelfDrag: (Bool) -> Void = { _ in }
     let battery = BatteryMonitor()
     /// Açık notch tonu ve son çalan parça
     let ambience = NotchAmbience()
@@ -203,6 +204,17 @@ final class NotchController {
     private var suppressHoverOpen = false
     private var noteActive: Bool { model.peek?.isNote == true }
 
+    // Dosya rafı sürüklemesi
+    private let dragTracker = ShelfDragTracker()
+    private let dropHandler = NotchDropHandler()
+    private var dragInsideSince: Date?
+    private var dragOutsideSince: Date?
+    private var dragReleasedAt: Date?
+    /// Notch'u sürükleme açtı (bitince geri kapanır)
+    private var dragOpened = false
+    /// Raf döşemesinden dışarı sürükleme sürüyor
+    private var ownDragOut = false
+
     private var settings: Settings { state.settings }
 
     init(state: AppState) { self.state = state }
@@ -258,6 +270,18 @@ final class NotchController {
         model.onTap = { [weak self] in self?.setExpanded(true) }
         model.onQuickNote = { [weak self] in self?.openQuickNote() }
         model.noteDraft.submit = { [weak self] in self?.submitQuickNote() }
+        model.onShelfDrag = { [weak self] began in self?.shelfDragOut(began) }
+        dropHandler.accepts = { [weak self] in
+            guard let self else { return false }
+            return self.settings.shelfEnabled && self.model.dragging && !self.isHidden
+        }
+        dropHandler.zoneChanged = { [weak self] zone in
+            guard let self, self.model.dropZone != zone else { return }
+            self.model.dropZone = zone
+        }
+        dropHandler.perform = { [weak self] urls, zone in
+            MainActor.assumeIsolated { self?.handleDrop(urls, zone) ?? false }
+        }
 
         // Cihaz bağlandı/ayrıldı → kanatlar kısa süre genişler
         state.devices.$lastEvent
@@ -295,6 +319,7 @@ final class NotchController {
             state.privacy.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             state.clipboard.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             state.notifications.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            state.shelf.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
         ]
         Publishers.MergeMany(sources)
             .debounce(for: .milliseconds(60), scheduler: DispatchQueue.main)
@@ -325,6 +350,7 @@ final class NotchController {
         updateWings()
         updateFullscreenVisibility()
         updateNoteHotKey()
+        updateShelfDrag()
     }
 
     // MARK: Uygulama kuralları
@@ -368,6 +394,7 @@ final class NotchController {
 
     private func applyVisibility() {
         if isHidden {
+            if model.dragging { endDrag(collapse: false) }
             dismissPeek()
             if model.expanded { pinnedUntil = nil; setExpanded(false) }
             panel?.orderOut(nil)
@@ -483,6 +510,7 @@ final class NotchController {
             host.frame = NSRect(origin: .zero, size: frame.size)
             host.autoresizingMask = [.width, .height]
             host.sizingOptions = []   // pencere boyutunu biz yönetiyoruz; her güncellemede yeniden ölçmesin
+            host.dropHandler = dropHandler
             p.contentView = host
             panel = p
         }
@@ -617,6 +645,7 @@ final class NotchController {
     private func tick() {
         guard let panel, !isHidden, let screen = panel.screen ?? targetScreen() else { return }
         let p = NSEvent.mouseLocation
+        if handleFileDrag(panel: panel, screen: screen, at: p) { return }
         let inside: Bool
         if model.expanded {
             let s = model.expandedSize
@@ -678,6 +707,120 @@ final class NotchController {
         }
         if !open { panel?.ignoresMouseEvents = true; pinnedByMenuBar = false }
         insideSince = nil; outsideSince = nil
+    }
+
+    // MARK: Dosya rafı sürüklemesi
+
+    /// Raf açıksa global fare izleyicilerini kur, kapalıysa kaldır; kapanırken bölme ekranını bitir.
+    private func updateShelfDrag() {
+        if settings.shelfEnabled {
+            if !dragTracker.isRunning { dragTracker.start() }
+        } else {
+            dragTracker.stop()
+            if model.dragging { endDrag(collapse: true) }
+            if model.tab == .shelf { model.tab = .home }
+        }
+    }
+
+    /// Raf döşemesinden dışarı sürükleme: bitene kadar notch açık kalır.
+    private func shelfDragOut(_ began: Bool) {
+        if began {
+            ownDragOut = true
+            pinnedUntil = .distantFuture
+        } else if ownDragOut {
+            ownDragOut = false
+            pinnedUntil = Date().addingTimeInterval(0.3)
+            dragTracker.reset()
+        }
+    }
+
+    /// Her 30 Hz adımında: başka uygulamadan dosya sürükleniyorsa yönet; true = olağan fare mantığı atlanır.
+    private func handleFileDrag(panel: NotchPanel, screen: NSScreen, at p: NSPoint) -> Bool {
+        let leftDown = NSEvent.pressedMouseButtons & 1 != 0
+        if ownDragOut {
+            // Dışarı sürükleme bitti ama geri çağrı gelmediyse takılı kalmasın
+            if !leftDown { shelfDragOut(false) }
+            return false
+        }
+        guard settings.shelfEnabled, dragTracker.filesInFlight, !noteActive else {
+            if model.dragging { endDrag(collapse: true) }
+            return false
+        }
+        let now = Date()
+        // Bırakıldı ama bırakma bize gelmedi (başka yere bırakıldı/iptal): kısa bekleyip bitir
+        if leftDown { dragReleasedAt = nil }
+        else {
+            if dragReleasedAt == nil { dragReleasedAt = now }
+            if now.timeIntervalSince(dragReleasedAt ?? now) > 0.5 { endDrag(collapse: true); return false }
+        }
+
+        let r: NSRect
+        if model.expanded {
+            let s = model.expandedSize
+            r = rect(width: s.width, height: s.height, on: screen, slack: 8)
+        } else {
+            let s = model.shapeSize
+            r = rect(width: max(s.width, model.notchWidth + 80), height: s.height, on: screen, slack: 8)
+        }
+        let inside = r.contains(p)
+        // Panel yalnız imleç üstündeyken sürüklemeyi alır; dışarıda alttaki pencerelere geçirir
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+
+        if inside {
+            dragOutsideSince = nil
+            if dragInsideSince == nil { dragInsideSince = now }
+            if !model.dragging, now.timeIntervalSince(dragInsideSince ?? now) >= 0.12 { beginDrag() }
+            return true
+        }
+        dragInsideSince = nil
+        guard model.dragging else { return false }
+        if dragOutsideSince == nil { dragOutsideSince = now }
+        if now.timeIntervalSince(dragOutsideSince ?? now) >= 0.35 { endDrag(collapse: true) }
+        return true
+    }
+
+    private func beginDrag() {
+        pinnedUntil = nil; pinnedByMenuBar = false
+        if model.expanded {
+            dragOpened = false
+            withAnimation(.easeInOut(duration: 0.18)) { model.dragging = true; model.dropZone = nil }
+        } else {
+            dragOpened = true
+            model.dragging = true; model.dropZone = nil
+            setExpanded(true)
+        }
+    }
+
+    /// Bölme ekranını bitir. `collapse`: notch'u sürükleme açtıysa geri kapat.
+    private func endDrag(collapse: Bool) {
+        if NSEvent.pressedMouseButtons & 1 != 0 { dragTracker.pause() } else { dragTracker.reset() }
+        dragInsideSince = nil; dragOutsideSince = nil; dragReleasedAt = nil
+        if model.dragging || model.dropZone != nil {
+            withAnimation(.easeInOut(duration: 0.18)) { model.dragging = false; model.dropZone = nil }
+        }
+        guard dragOpened else { return }
+        dragOpened = false
+        if collapse && model.expanded {
+            suppressHoverOpen = true   // imleç hâlâ üstündeyse hemen yeniden açılmasın
+            setExpanded(false)
+        }
+    }
+
+    /// Dosyalar bir bölmeye bırakıldı.
+    private func handleDrop(_ urls: [URL], _ zone: ShelfDropZone) -> Bool {
+        guard settings.shelfEnabled, model.dragging else { return false }
+        switch zone {
+        case .shelf:
+            state.shelf.add(urls)
+            dragOpened = false   // raf sekmesinde açık kalsın
+            endDrag(collapse: false)
+            withAnimation(NotchMotion.tab(settings.animationSpeed)) { model.tab = .shelf }
+            pinnedUntil = Date().addingTimeInterval(3)
+        case .airdrop:
+            endDrag(collapse: true)
+            ShelfActions.airDrop(urls)
+        }
+        return true
     }
 
     // MARK: Hızlı not

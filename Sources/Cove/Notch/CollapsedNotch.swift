@@ -29,7 +29,7 @@ enum WingLayout {
         case "ctxExportTime": return 54
         case "ctxRAM": return 72
         case "ctxDisk": return 60
-        case "ctxClip", "ctxBell": return 36
+        case "ctxClip", "ctxBell", "ctxShelf": return 36
         case "ctxBattery": return 46
         default: return 30
         }
@@ -126,6 +126,9 @@ enum WingLayout {
     static func contextRight(_ state: AppState, battery: BatteryMonitor) -> [String] {
         if state.settings.clipboardEnabled, state.clipboard.unseenCount > 0 { return ["ctxClip"] }
         if state.notifications.unreadCount > 0 { return ["ctxBell"] }
+        // Raf: yeni pano/bildirimin arkasında; hava ve pil gibi sürekli bilgilerin önünde
+        // (en sona konursa dizüstünde pil hep bulunduğundan hiç görünmezdi)
+        if state.settings.shelfEnabled, !state.shelf.items.isEmpty { return ["ctxShelf"] }
         if state.weather.current != nil { return ["weather"] }
         if battery.percent != nil { return ["ctxBattery"] }
         return []
@@ -194,6 +197,7 @@ struct WingView: View {
     @ObservedObject var ambience: NotchAmbience
     @ObservedObject var clipboard: ClipboardHistory
     @ObservedObject var notifications: NotificationMirror
+    @ObservedObject var shelf: ShelfStore
 
     init(items: [String], titleWidth: CGFloat, scale: CGFloat = 1,
          state: AppState, battery: BatteryMonitor, ambience: NotchAmbience) {
@@ -205,6 +209,7 @@ struct WingView: View {
         export = state.export; weather = state.weather
         self.battery = battery; settings = state.settings
         clipboard = state.clipboard; notifications = state.notifications
+        shelf = state.shelf
     }
 
     var body: some View {
@@ -288,6 +293,8 @@ struct WingView: View {
             IconText(symbol: "doc.on.clipboard", text: "\(clipboard.unseenCount)", color: .white.opacity(0.92))
         case "ctxBell":
             IconText(symbol: "bell.fill", text: "\(notifications.unreadCount)", color: .white.opacity(0.92))
+        case "ctxShelf":
+            IconText(symbol: "tray.full", text: "\(shelf.items.count)", color: .white.opacity(0.92))
         case "ctxBattery":
             if let p = battery.percent {
                 let f = Double(p) / 100

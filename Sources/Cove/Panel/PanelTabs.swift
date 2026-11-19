@@ -90,6 +90,7 @@ enum CPSearchIndex {
             e(.notch, "Şekil", ["Köşe yarıçapı", "Omuz", "Kanat genişliği", "Gölge"], "yarıçap şekil"),
             e(.notch, "Kapalıyken", ["Kanatlarda kapak ve ses dalgası"], "kanat müzik ses dalgası"),
             e(.notch, "Açıkken", ["Açık notch boyutu", "Panel boyutu", "Ana sekme kartları", "Alt bilgi satırı"], "ölçek kompakt geniş"),
+            e(.notch, "Dosya rafı", ["Dosya rafı"], "raf airdrop sürükle bırak dosya paylaş tepsi"),
             e(.notch, "Uygulama kuralları", ["Uygulama kuralı ekle"], "export minimal gizli uygulama"),
             e(.music, "Gösterim", ["Çalan müziği göster", "Albüm kapağını göster", "İlerleme çubuğunu göster", "Kapalı notch'ta şarkı adı"]),
             e(.music, "Kaynaklar", ["Spotify", "Müzik", "YouTube (Chrome)"]),

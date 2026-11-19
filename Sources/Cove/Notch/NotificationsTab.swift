@@ -116,6 +116,7 @@ private struct NotificationRow: View {
 struct UnreadBadge: View {
     let count: Int
     var large: Bool = false
+    var color: Color = Palette.crit
 
     var body: some View {
         Text(count > 9 && !large ? "9+" : "\(count)")
@@ -124,7 +125,7 @@ struct UnreadBadge: View {
             .foregroundStyle(.white)
             .padding(.horizontal, large ? 6 : 3.5)
             .frame(minWidth: large ? 18 : 13, minHeight: large ? 16 : 13)
-            .background(Capsule().fill(Palette.crit))
+            .background(Capsule().fill(color))
             .fixedSize()
             .allowsHitTesting(false)
     }

@@ -25,6 +25,7 @@ final class AppState: ObservableObject {
     let clipboard = ClipboardHistory()
     let privacy = PrivacyMonitor()
     let quickNotes = QuickNoteStore()
+    let shelf = ShelfStore()
 
     var openCleaner: () -> Void = {}
     var openSettings: () -> Void = {}
@@ -47,6 +48,7 @@ final class AppState: ObservableObject {
         clipboard.start()
         privacy.start()
         quickNotes.loadToday()
+        shelf.start()
         Task { await cleaner.scan() }
         settings.objectWillChange
             .debounce(for: .milliseconds(300), scheduler: RunLoop.main)

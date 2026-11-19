@@ -97,6 +97,22 @@ struct ExpandedNotch: View {
     private var exportFirst: Bool { model.appMode == "export" && export.job != nil }
 
     var body: some View {
+        Group {
+            if model.dragging && settings.shelfEnabled {
+                // Dosya sürüklenirken: Rafa bırak | AirDrop
+                ShelfDropZones(model: model).transition(.opacity)
+            } else {
+                content
+            }
+        }
+        .padding(.top, model.notchHeight + 4)
+        .padding(.horizontal, 20 + model.expandedShoulder)
+        .padding(.bottom, 12)
+        .foregroundStyle(.white)
+        .onAppear { state.shelf.refresh() }
+    }
+
+    private var content: some View {
         VStack(spacing: 8) {
             IslandTabBar(model: model, state: state)
             if exportFirst, let job = export.job {
@@ -114,15 +130,13 @@ struct ExpandedNotch: View {
                 ExportSection(job: job, state: state).notchCard(padding: 10, radius: 16)
             }
         }
-        .padding(.top, model.notchHeight + 4)
-        .padding(.horizontal, 20 + model.expandedShoulder)
-        .padding(.bottom, 12)
-        .foregroundStyle(.white)
     }
 
-    /// Denetim sekmesi ayarlardan kapatıldıysa Ana sekmeye düş
+    /// Denetim sekmesi ya da raf ayarlardan kapatıldıysa Ana sekmeye düş
     private var currentTab: NotchTab {
-        model.tab == .controls && !settings.showControlTab ? .home : model.tab
+        if model.tab == .controls && !settings.showControlTab { return .home }
+        if model.tab == .shelf && !settings.shelfEnabled { return .home }
+        return model.tab
     }
 
     @ViewBuilder private func tabContent(_ tab: NotchTab) -> some View {
@@ -134,6 +148,7 @@ struct ExpandedNotch: View {
         case .cleaner: CleanerTab(state: state)
         case .notifications: NotificationsTab(notifications: state.notifications)
         case .clipboard: ClipboardTab(clipboard: state.clipboard, settings: settings)
+        case .shelf: ShelfTab(shelf: state.shelf, model: model)
         }
     }
 }

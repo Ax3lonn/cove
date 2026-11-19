@@ -62,6 +62,7 @@ public struct CleanerView: View {
         guard !items.isEmpty, !anim.active else { return }
         var categoryOf: [URL: String] = [:]
         for category in engine.categories { for item in category.items { categoryOf[item.url] = category.id } }
+        for artifact in engine.diskMap.visibleArtifacts where categoryOf[artifact.item.url] == nil { categoryOf[artifact.item.url] = "video" }
         let categoriesTotal = engine.categories.reduce(Int64(0)) { $0 + $1.totalBytes }
         anim.start(items: items, categoryOf: categoryOf, frames: ui.frames,
                    ringTotal: engine.volumeTotal > 0 ? engine.volumeTotal : categoriesTotal)
@@ -138,6 +139,7 @@ enum CleanerPalette {
         case "large": return Color(hex: 0xD85A30)
         case "leftovers": return Color(hex: 0xD4537E)
         case "ai": return Color(hex: 0x7F77DD)
+        case "video": return Color(hex: 0xEF9F27)
         default: return other
         }
     }
@@ -156,7 +158,11 @@ enum CleanerPalette {
 
     /// Seçili ve taşınabilir (bilgi olmayan) öğeler.
     @MainActor static func selectedItems(_ engine: CleanerEngine) -> [CleanItem] {
-        engine.categories.flatMap(\.items).filter { $0.safety != .info && engine.selection.contains($0.url) }
+        let fromCategories = engine.categories.flatMap(\.items)
+        let known = Set(fromCategories.map(\.url))
+        // Video artıkları kategorilerle aynı seçim kümesini kullanır; yolu kategoride olanlar iki kez sayılmaz.
+        let fromVideo = engine.diskMap.visibleArtifacts.map(\.item).filter { !known.contains($0.url) }
+        return (fromCategories + fromVideo).filter { $0.safety != .info && engine.selection.contains($0.url) }
     }
 
     /// Açık bir uygulama yüzünden "kontrol et"e düşmüş mü.
@@ -437,6 +443,10 @@ private struct CardsPane: View {
                 if engine.categories.isEmpty && engine.isScanning {
                     Text("Taranıyor…").font(.callout).foregroundStyle(.secondary).padding(.top, 8)
                 }
+
+                DiskMapSection(model: engine.diskMap)
+                VideoArtifactsSection(engine: engine, model: engine.diskMap, flying: anim.flyingURLs)
+                    .cleanerFrame("cat:video")
             }
             .padding(.top, 40)
             .padding(.horizontal, 22)
@@ -494,9 +504,9 @@ private struct StatusStrip: View {
     }
 }
 
-private enum CheckState { case off, on, mixed }
+enum CheckState { case off, on, mixed }
 
-private struct CheckBox: View {
+struct CheckBox: View {
     let state: CheckState
     var enabled = true
     var body: some View {
@@ -689,7 +699,7 @@ private struct ItemRow: View {
     }
 }
 
-private struct SafetyBadge: View {
+struct SafetyBadge: View {
     let safety: CleanSafety
     var body: some View {
         let (text, color): (String, Color) = {

@@ -370,14 +370,16 @@ struct StatGrid: View {
     @ObservedObject var settings: Settings
     @ObservedObject var battery: BatteryMonitor
     @ObservedObject var weather: WeatherService
+    @ObservedObject var diskMap: DiskMapModel
 
-    static let known: Set<String> = ["cpu", "ram", "disk", "swap", "battery", "weather"]
+    static let known: Set<String> = ["cpu", "ram", "disk", "diskmap", "swap", "battery", "weather"]
     static let fallback = ["cpu", "ram", "disk", "battery"]
 
     init(state: AppState, battery: BatteryMonitor, height: CGFloat) {
         self.state = state; self.height = height
         system = state.system; settings = state.settings
         self.battery = battery; weather = state.weather
+        diskMap = state.cleaner.diskMap
     }
 
     private var ids: [String] {
@@ -410,6 +412,8 @@ struct StatGrid: View {
         case "disk":
             StatCard(label: "Disk boş", value: ByteFormat.gb(system.diskFreeBytes, digits: 0), fraction: system.diskUsedFraction,
                      color: settings.level(system.diskUsedFraction, warnAt: 0.9), height: cellH)
+        case "diskmap":
+            DiskMapCard(state: state, system: system, diskMap: diskMap, height: cellH)
         case "swap":
             let f = system.memoryTotalBytes == 0 ? 0 : min(1, Double(system.swapUsedBytes) / Double(system.memoryTotalBytes))
             StatCard(label: "Swap", value: ByteFormat.gb(system.swapUsedBytes), fraction: f,
@@ -431,6 +435,48 @@ struct StatGrid: View {
                          symbol: "cloud")
             }
         }
+    }
+}
+
+/// "Disk" kartı: boş alan, en büyük klasör, video artıkları. Son haritalama sonucunu gösterir;
+/// kendi başına tarama başlatmaz. Tıklayınca temizlik penceresi açılır (orada taranır).
+struct DiskMapCard: View {
+    let state: AppState
+    @ObservedObject var system: SystemMonitor
+    @ObservedObject var diskMap: DiskMapModel
+    var height: CGFloat
+
+    var body: some View {
+        let free = "\(ByteFormat.gb(system.diskFreeBytes, digits: 0)) boş"
+        let s = diskMap.summary
+        return Button { state.openCleaner() } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Disk").font(.system(size: 11 * NotchScale.text)).foregroundStyle(NotchInk.secondary)
+                    Spacer(minLength: 4)
+                    Text(free).font(.system(size: 13 * NotchScale.text, weight: .semibold, design: .rounded))
+                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                }
+                if let s {
+                    Text("En büyük: \(s.biggestName) · \(CleanerEngine.format(s.biggestBytes))")
+                        .font(.system(size: 10 * NotchScale.text)).foregroundStyle(.white.opacity(0.85))
+                        .lineLimit(1).truncationMode(.middle)
+                    Text("Video artıkları: \(CleanerEngine.format(s.videoBytes))")
+                        .font(.system(size: 10 * NotchScale.text)).foregroundStyle(Palette.warn)
+                        .lineLimit(1)
+                } else {
+                    Text("Temizlik penceresini açınca hesaplanır")
+                        .font(.system(size: 10 * NotchScale.text)).foregroundStyle(NotchInk.secondary)
+                        .lineLimit(2).minimumScaleFactor(0.85)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .notchCard(padding: 8, radius: 18)
+            .frame(height: height)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Temizlik penceresini aç")
     }
 }
 

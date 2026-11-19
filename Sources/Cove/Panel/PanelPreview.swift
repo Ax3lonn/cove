@@ -251,7 +251,7 @@ struct CPNotchMock: View {
         switch id {
         case "cpu": return system.cpuFraction
         case "ram": return system.memoryFraction
-        case "disk": return system.diskUsedFraction
+        case "disk", "diskmap": return system.diskUsedFraction
         case "swap": return system.memoryTotalBytes == 0 ? 0 : min(1, Double(system.swapUsedBytes) / Double(system.memoryTotalBytes))
         case "battery": return 0.82
         default: return nil

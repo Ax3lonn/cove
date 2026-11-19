@@ -497,9 +497,25 @@ enum CleanerScanner {
 
     // MARK: - 4. Büyük dosyalar
 
+    static let largeRootNames = ["Downloads", "Movies", "Desktop"]
+
+    /// "Büyük dosyalar" kategorisi bu dosyayı listeler mi? (video artıkları çift saymasın diye aynı kural)
+    /// Kural: kök klasörlerden birinin altında, yol parçalarında gizli (.) ad yok ve boyut >= 1 GB.
+    static func largeCategoryOwns(_ url: URL, bytes: Int64, home: URL) -> Bool {
+        guard bytes >= gb else { return false }
+        let path = url.standardizedFileURL.path
+        for rootName in largeRootNames {
+            let prefix = home.standardizedFileURL.appendingPathComponent(rootName).path + "/"
+            if path.hasPrefix(prefix) {
+                return !path.dropFirst(prefix.count).split(separator: "/").contains { $0.hasPrefix(".") }
+            }
+        }
+        return false
+    }
+
     static func scanLarge(_ ctx: ScanContext) -> [CleanItem] {
         var items: [CleanItem] = []
-        let roots = ["Downloads", "Movies", "Desktop"].map { ctx.home.appendingPathComponent($0) }
+        let roots = largeRootNames.map { ctx.home.appendingPathComponent($0) }
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey,
                                       .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
         for root in roots where exists(root) && scannable(root, ctx) {

@@ -42,13 +42,14 @@ enum CPAccent {
 
 enum CPWingItem {
     /// Açık notch ana sekme kartları
-    static let homeCards = ["cpu", "ram", "disk", "swap", "battery", "weather"]
+    static let homeCards = ["cpu", "ram", "disk", "diskmap", "swap", "battery", "weather"]
 
     static func label(_ id: String) -> String {
         switch id {
         case "cpu": return "CPU"
         case "ram": return "RAM"
         case "disk": return "Disk"
+        case "diskmap": return "Disk haritası"
         case "swap": return "Swap"
         case "battery": return "Pil"
         case "weather": return "Hava durumu"
@@ -68,6 +69,7 @@ enum CPWingItem {
         case "cpu": return "cpu"
         case "ram": return "memorychip"
         case "disk": return "internaldrive"
+        case "diskmap": return "chart.bar.xaxis"
         case "swap": return "arrow.left.arrow.right"
         case "battery": return "battery.75"
         case "weather": return "cloud.sun"

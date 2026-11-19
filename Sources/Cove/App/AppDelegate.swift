@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var cleanerWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var closeObserver: Any?
+    private var cleanerCloseObserver: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         state.openCleaner = { [weak self] in self?.showCleaner() }
@@ -63,8 +64,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cleanerWindow?.titleVisibility = .hidden
             cleanerWindow?.appearance = NSAppearance(named: .darkAqua)
             cleanerWindow?.backgroundColor = NSColor(red: 0x17 / 255, green: 0x16 / 255, blue: 0x1c / 255, alpha: 1)
+            // Pencere kapanınca disk haritası taraması iptal edilir.
+            cleanerCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: cleanerWindow, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.state.cleaner.diskMap.cancel() }
+            }
         }
         present(cleanerWindow)
+        // Disk haritası yalnız pencere açılınca (yeterince yeni sonuç yoksa) taranır; elle "Yenile" de var.
+        state.cleaner.diskMap.windowOpened()
     }
 
     private func showSettings() {

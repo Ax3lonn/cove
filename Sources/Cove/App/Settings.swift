@@ -131,8 +131,8 @@ final class Settings: ObservableObject {
     @Published var fontDesign: String = load("fontDesign", "default") { didSet { save("fontDesign", fontDesign) } }
     /// Açık notch kart dolgusu (beyaz opaklığı): 0,04 – 0,20
     @Published var cardOpacity: Double = load("cardOpacity", 0.10) { didSet { save("cardOpacity", cardOpacity) } }
-    /// Ana sekme kartları: "cpu" "ram" "disk" "swap" "battery" "weather"
-    @Published var homeCards: [String] = load("homeCards", ["cpu", "ram", "disk", "battery"]) { didSet { save("homeCards", homeCards) } }
+    /// Ana sekme kartları: "cpu" "ram" "disk" "diskmap" "swap" "battery" "weather"
+    @Published var homeCards: [String] = load("homeCards", ["cpu", "ram", "diskmap", "battery"]) { didSet { save("homeCards", homeCards) } }
     /// "circle.hexagongrid" | "sparkles" | "waveform" | "square.grid.2x2" | "capsule.portrait"
     @Published var menuBarIcon: String = load("menuBarIcon", "circle.hexagongrid") { didSet { save("menuBarIcon", menuBarIcon) } }
     /// Kontrol paneli arka planı: "glass" | "dark" | "wallpaper"
@@ -192,6 +192,12 @@ final class Settings: ObservableObject {
             }
             customThemes = themes
             Settings.d.set(10, forKey: "settingsVersion")
+        }
+        if Settings.d.integer(forKey: "settingsVersion") < 11 {
+            // v11: yeni "Disk" haritası kartı. Yalnız eski varsayılan düzen ("disk" = yalnız boş alan) yenisine geçer;
+            // kullanıcının kendi seçimi aynen kalır.
+            if homeCards == ["cpu", "ram", "disk", "battery"] { homeCards = ["cpu", "ram", "diskmap", "battery"] }
+            Settings.d.set(11, forKey: "settingsVersion")
         }
     }
 

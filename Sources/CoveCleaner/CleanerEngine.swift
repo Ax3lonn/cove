@@ -66,7 +66,12 @@ public final class CleanerEngine: ObservableObject {
     /// Yalnız .safe öğelerin toplamı (notch'ta "X GB temizlenebilir")
     public var safeBytes: Int64 { categories.flatMap(\.items).filter { $0.safety == .safe }.reduce(0) { $0 + $1.bytes } }
 
-    public init() {}
+    /// "Ne yer kaplıyor?" haritası ve video artıkları (yalnız pencere açılınca / elle yenilenince taranır).
+    public let diskMap = DiskMapModel()
+
+    public init() {
+        diskMap.categoryURLs = { [weak self] in self?.categories.flatMap { $0.items.map(\.url) } ?? [] }
+    }
 
     /// Tüm kategorileri arka planda tarar. Hiçbir şey silmez.
     public func scan() async {
@@ -179,8 +184,10 @@ public final class CleanerEngine: ObservableObject {
         guard !items.isEmpty, !isTrashing else { return 0 }
         isTrashing = true
         let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+        // Bir klasör de seçiliyse onun içindeki öğeler ayrıca taşınmaz (klasörle birlikte gider).
+        let toTrash = Self.removingNested(items)
         let report = await Task.detached(priority: .userInitiated) {
-            CleanerTrash.moveToTrash(items, home: home)
+            CleanerTrash.moveToTrash(toTrash, home: home)
         }.value
         lastTrashReport = report
         isTrashing = false
@@ -188,8 +195,18 @@ public final class CleanerEngine: ObservableObject {
         let urls = Set(items.map(\.url))
         selection.subtract(urls)
         let affected = categories.filter { cat in cat.items.contains { urls.contains($0.url) } }.map(\.id)
+        diskMap.dropMissing()
         if !affected.isEmpty { await rescan(categoryIDs: affected) }
         return report.movedBytes
+    }
+
+    /// Listede başka bir öğenin içinde kalan öğeleri eler (yalnız taşınacak kümeyi daraltır).
+    nonisolated static func removingNested(_ items: [CleanItem]) -> [CleanItem] {
+        let paths = items.map { $0.url.standardizedFileURL.path }
+        return items.enumerated().filter { index, _ in
+            let p = paths[index]
+            return !paths.enumerated().contains { other, q in other != index && p.hasPrefix(q + "/") }
+        }.map(\.element)
     }
 
     /// Türkçe bayt biçimi ("1,2 GB").

@@ -160,6 +160,9 @@ final class Settings: ObservableObject {
     /// Notch'a dosya sürükleyince raf + AirDrop bölmeleri, Raf sekmesi ve kanat öğesi
     @Published var shelfEnabled: Bool = load("shelfEnabled", true) { didSet { save("shelfEnabled", shelfEnabled) } }
 
+    /// Yeni ekran görüntüleri Resimler › Ekran Görüntüleri'ne taşınır, rafa eklenir ve notch'ta bildirilir (shelfEnabled kapalıyken etkisiz)
+    @Published var screenshotsToShelf: Bool = load("screenshotsToShelf", true) { didSet { save("screenshotsToShelf", screenshotsToShelf) } }
+
     // MARK: Gelişmiş
     @Published var debugLog: Bool = load("debugLog", false) { didSet { save("debugLog", debugLog) } }
 

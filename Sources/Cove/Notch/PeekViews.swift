@@ -110,12 +110,14 @@ struct PeekView: View {
             case .device(let e): DevicePeek(event: e, model: model)
             case .hud(let e): HUDPeek(event: e, model: model)
             case .notification(let n): NotificationPeek(note: n, model: model)
+            case .screenshot(let e): ScreenshotPeek(event: e, state: state, model: model)
             case .note: QuickNotePeek(draft: model.noteDraft, notes: state.quickNotes, model: model)
             }
         }
         .contentShape(Rectangle())
         .onTapGesture {
             if case .note = peek { return }
+            if case .screenshot = peek { return }
             if case .notification(let n) = peek { state.notifications.open(n); return }
             if state.settings.openMode == "click" { model.onTap() }
         }
@@ -235,6 +237,71 @@ private struct NotificationPeek: View {
             .frame(maxHeight: .infinity)
         }
         .foregroundStyle(.white)
+    }
+}
+
+/// Ekran görüntüsü rafa eklendi: solda küçük resim (sürükle · çift tık aç), ortada metin, sağda AirDrop ve Sil.
+private struct ScreenshotPeek: View {
+    let event: ScreenshotEvent
+    let state: AppState
+    @ObservedObject var model: NotchModel
+    @StateObject private var thumb = Box<NSImage?>(nil)
+
+    private static let blue = Color(red: 0x37/255, green: 0x8A/255, blue: 0xDD/255)
+
+    var body: some View {
+        let url = event.url
+        VStack(spacing: 0) {
+            Color.clear.frame(height: model.notchHeight)
+            HStack(spacing: 10) {
+                ZStack {
+                    if let img = thumb.value {
+                        Image(nsImage: img).resizable().interpolation(.medium).aspectRatio(contentMode: .fit)
+                    } else {
+                        Image(systemName: "photo").font(.system(size: 16)).foregroundStyle(Color.white.opacity(0.45))
+                    }
+                }
+                .frame(width: 40, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay {
+                    ShelfTileInteraction(
+                        url: url,
+                        onOpen: { ShelfActions.open(url) },
+                        onHover: { _ in },
+                        onDrag: { began in model.onPeekDrag(began) },
+                        menu: { _ in NSMenu() })
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ekran görüntüsü rafa eklendi")
+                        .font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                    Text("sürükle · çift tık aç")
+                        .font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.55)).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                capsule("AirDrop", fill: Self.blue) {
+                    ShelfActions.airDrop([url])
+                    model.onDismissPeek()
+                }
+                capsule("Sil", fill: Color.white.opacity(0.16)) {
+                    if state.screenshots.trash(url) { model.onDismissPeek() } else { NSSound.beep() }
+                }
+            }
+            .padding(.horizontal, 18)
+            .frame(maxHeight: .infinity)
+        }
+        .foregroundStyle(.white)
+        .task(id: url.path) { thumb.value = await ShelfThumbnails.image(for: url, points: 40) }
+    }
+
+    private func capsule(_ title: String, fill: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold))
+                .padding(.horizontal, 11).padding(.vertical, 5)
+                .background(Capsule().fill(fill))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 

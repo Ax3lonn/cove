@@ -26,6 +26,7 @@ final class AppState: ObservableObject {
     let privacy = PrivacyMonitor()
     let quickNotes = QuickNoteStore()
     let shelf = ShelfStore()
+    let screenshots = ScreenshotWatcher()
 
     var openCleaner: () -> Void = {}
     var openSettings: () -> Void = {}
@@ -37,6 +38,7 @@ final class AppState: ObservableObject {
 
     func start() {
         settings.migrate()
+        screenshots.shelf = shelf
         applySettings()
         nowPlaying.start()
         calendar.start()
@@ -68,6 +70,7 @@ final class AppState: ObservableObject {
         calendar.enabled = settings.showCalendar
         notifications.enabled = settings.notifyEnabled
         clipboard.enabled = settings.clipboardEnabled
+        screenshots.enabled = settings.shelfEnabled && settings.screenshotsToShelf
         notifications.mutedApps = Set(settings.notifyMuted)
         devices.soundName = settings.deviceSoundName
         if weather.city != settings.city {

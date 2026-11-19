@@ -84,6 +84,11 @@ final class ShelfStore: ObservableObject {
         save()
     }
 
+    /// Yolu verilen kaydı raftan siler; dosyaya dokunmaz.
+    func remove(path: String) {
+        if let id = items.first(where: { $0.path == path })?.id { remove(id) }
+    }
+
     /// Yalnız raf kayıtlarını siler; dosyalara dokunmaz.
     func clear() {
         guard !items.isEmpty else { return }

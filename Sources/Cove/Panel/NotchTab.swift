@@ -55,9 +55,13 @@ struct CPNotchTab: View {
 
         CPGroup(title: "Dosya rafı",
                 description: "Rafa yalnız dosya yolu kaydedilir; asıl dosyaya dokunulmaz. Kayıt 24 saat sonra ya da dosya silinince/taşınınca düşer.",
-                onReset: { settings.reset(\.shelfEnabled) }) {
+                onReset: { settings.reset(\.shelfEnabled); settings.reset(\.screenshotsToShelf) }) {
             CPToggleRow("Dosya rafı", subtitle: "Notch'a dosya sürükleyince Rafa bırak ve AirDrop bölmeleri açılır.",
                         isOn: $settings.shelfEnabled)
+            CPToggleRow("Ekran görüntülerini rafa al",
+                        subtitle: "Yeni ekran görüntüleri Resimler › Ekran Görüntüleri klasörüne taşınır",
+                        isOn: $settings.screenshotsToShelf)
+                .disabled(!settings.shelfEnabled)
         }
 
         CPGroup(title: "Açıkken", onReset: {

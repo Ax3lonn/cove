@@ -37,6 +37,8 @@ enum NotchPeek: Equatable {
     case notification(MirroredNotification)
     /// Beyin'e hızlı not: notch aşağı uzar, tek satırlık yazı alanı
     case note
+    /// Yeni ekran görüntüsü rafa eklendi: küçük resim + AirDrop / Sil. Fare üstündeyken kapanmaz, hover ile açılmaz.
+    case screenshot(ScreenshotEvent)
 
     /// Görünümün kimliği: aynı kimlikte değer güncellenir, şekil yeniden canlandırılmaz
     var key: String {
@@ -45,10 +47,12 @@ enum NotchPeek: Equatable {
         case .hud(let e): return "hud|\(e.kind.rawValue)"
         case .notification(let n): return "note|\(n.id)"
         case .note: return "quicknote"
+        case .screenshot(let e): return "shot|\(e.id)"
         }
     }
     var isHUD: Bool { if case .hud = self { return true }; return false }
     var isNote: Bool { if case .note = self { return true }; return false }
+    var isScreenshot: Bool { if case .screenshot = self { return true }; return false }
 }
 
 /// Notch ölçüleri ve açık/kapalı durumu.
@@ -86,6 +90,10 @@ final class NotchModel: ObservableObject {
     @Published var dropZone: ShelfDropZone?
     /// Raf döşemesinden dışarı sürükleme başladı (true) / bitti (false): notch o sürece kapanmasın
     var onShelfDrag: (Bool) -> Void = { _ in }
+    /// Ekran görüntüsü göz atmasından dışarı sürükleme başladı/bitti
+    var onPeekDrag: (Bool) -> Void = { _ in }
+    /// Göz atmayı hemen kapat (AirDrop / Sil sonrası)
+    var onDismissPeek: () -> Void = {}
     let battery = BatteryMonitor()
     /// Açık notch tonu ve son çalan parça
     let ambience = NotchAmbience()
@@ -147,6 +155,8 @@ final class NotchModel: ObservableObject {
             return CGSize(width: max(300, collapsedSize.width), height: notchHeight + Self.hudStrip)
         case .notification:
             return CGSize(width: max(440, collapsedSize.width), height: notchHeight + 50)
+        case .screenshot:
+            return CGSize(width: max(440, collapsedSize.width), height: notchHeight + 58)
         case .note:
             return CGSize(width: max(460, collapsedSize.width),
                           height: notchHeight + 54 + CGFloat(min(2, noteRecentCount)) * 17)
@@ -172,6 +182,7 @@ final class NotchModel: ObservableObject {
         if let peek {
             if case .notification = peek { return (22 * radiusK).rounded() }
             if case .note = peek { return (22 * radiusK).rounded() }
+            if case .screenshot = peek { return (22 * radiusK).rounded() }
             return ((peek.isHUD ? 16 : 12) * radiusK).rounded()
         }
         return ((hovering ? 14 : 10) * radiusK).rounded()
@@ -214,6 +225,8 @@ final class NotchController {
     private var dragOpened = false
     /// Raf döşemesinden dışarı sürükleme sürüyor
     private var ownDragOut = false
+    /// Ekran görüntüsü göz atmasından sürükleme sürüyor (göz atma kapanmaz)
+    private var peekDragging = false
 
     private var settings: Settings { state.settings }
 
@@ -271,6 +284,8 @@ final class NotchController {
         model.onQuickNote = { [weak self] in self?.openQuickNote() }
         model.noteDraft.submit = { [weak self] in self?.submitQuickNote() }
         model.onShelfDrag = { [weak self] began in self?.shelfDragOut(began) }
+        model.onPeekDrag = { [weak self] began in self?.peekDrag(began) }
+        model.onDismissPeek = { [weak self] in self?.dismissPeek() }
         dropHandler.accepts = { [weak self] in
             guard let self else { return false }
             return self.settings.shelfEnabled && self.model.dragging && !self.isHidden
@@ -291,6 +306,12 @@ final class NotchController {
             .sink { [weak self] e in MainActor.assumeIsolated { self?.handleDeviceEvent(e) } }
             .store(in: &bag)
         // Ses/parlaklık değişti → notch biraz aşağı uzar
+        // Yeni ekran görüntüsü rafa eklendi → notch ~4 sn aşağı uzar (en sonuncusu görünür)
+        state.screenshots.$latest
+            .compactMap { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] e in MainActor.assumeIsolated { self?.handleScreenshot(e) } }
+            .store(in: &bag)
         // Bildirim geldi → notch kısa süre aşağı uzar
         state.notifications.$latest
             .compactMap { $0 }
@@ -552,6 +573,18 @@ final class NotchController {
         }
     }
 
+    private func handleScreenshot(_ e: ScreenshotEvent) {
+        guard settings.shelfEnabled, settings.screenshotsToShelf, !model.expanded, !isHidden else { return }
+        showPeek(.screenshot(e), for: 4)
+    }
+
+    /// Göz atmadan dışarı sürükleme: bitene kadar göz atma kapanmaz, raf bırakma bölmeleri açılmaz.
+    private func peekDrag(_ began: Bool) {
+        peekDragging = began
+        ownDragOut = began
+        if !began { dragTracker.reset() }
+    }
+
     private func handleNotification(_ n: MirroredNotification) {
         guard settings.notifyEnabled, !model.expanded, !isHidden,
               abs(Date().timeIntervalSince(n.date)) < 5 else { return }
@@ -582,6 +615,7 @@ final class NotchController {
     private func peekTimerFired() {
         peekTimer = nil
         guard model.peek != nil, !model.expanded, !noteActive else { return }
+        if peekDragging { schedulePeekDismiss(after: 0.5); return }
         // İmleç üzerindeyse kapatma; olağan açılma akışı devralır
         if insideSince != nil { schedulePeekDismiss(after: 0.5); return }
         dismissPeek()
@@ -669,7 +703,8 @@ final class NotchController {
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
 
         // Açılma beklenirken (tıklama modunda: üzerindeyken) şekil hafifçe büyür
-        let wantHover = !model.expanded && inside && !noteActive
+        let holdPeek = noteActive || model.peek?.isScreenshot == true   // düğmeleri olan göz atmalar hover ile açılmaz
+        let wantHover = !model.expanded && inside && !holdPeek
         if wantHover != model.hovering {
             withAnimation(NotchMotion.breathe) { model.hovering = wantHover }
         }
@@ -683,7 +718,7 @@ final class NotchController {
             if inside, pinnedByMenuBar { pinnedUntil = nil; pinnedByMenuBar = false }
             if let until = pinnedUntil, until > now { return }   // export için geçici açık
             if let o = outsideSince, now.timeIntervalSince(o) >= settings.closeDelay { setExpanded(false) }
-        } else if settings.openMode == "hover", model.appMode != "minimal", !noteActive, !suppressHoverOpen,
+        } else if settings.openMode == "hover", model.appMode != "minimal", !holdPeek, !suppressHoverOpen,
                   let i = insideSince, now.timeIntervalSince(i) >= settings.openDelay {
             setExpanded(true)
         }

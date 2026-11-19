@@ -728,7 +728,8 @@ final class NotchController {
         if open { peekTimer?.invalidate(); peekTimer = nil }
         if open, noteActive { endQuickNote(restoreFocus: true, animated: false) }
         // Export odağı: export sürüyorsa export bölümünün önde olduğu Ana düzende aç
-        if open, model.appMode == "export", state.export.job != nil { model.tab = .home }
+        // Yasir: her açılışta Ana sekmeyle açılsın (son kalınan sekme hatırlanmasın)
+        if open { model.tab = .home }
         withAnimation(open ? NotchMotion.expand(speed) : NotchMotion.collapse(speed)) {
             model.expanded = open
             model.hovering = false

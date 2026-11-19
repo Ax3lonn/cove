@@ -447,28 +447,26 @@ struct DiskMapCard: View {
     var height: CGFloat
 
     var body: some View {
-        let free = "\(ByteFormat.gb(system.diskFreeBytes, digits: 0)) boş"
+        // Yasir: kart sıkışıktı → diğer kartlar gibi büyük değer + çubuk + tek kısa satır; en büyük klasör ipucunda
         let s = diskMap.summary
+        let used = system.diskUsedFraction
+        let roomy = height >= 66 * NotchScale.text
+        let tip = s.map { "En büyük: \($0.biggestName) · \(CleanerEngine.format($0.biggestBytes))\nTemizlik penceresini aç" }
+            ?? "Temizlik penceresini aç"
         return Button { state.openCleaner() } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Disk").font(.system(size: 11 * NotchScale.text)).foregroundStyle(NotchInk.secondary)
-                    Spacer(minLength: 4)
-                    Text(free).font(.system(size: 13 * NotchScale.text, weight: .semibold, design: .rounded))
-                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                }
-                if let s {
-                    Text("En büyük: \(s.biggestName) · \(CleanerEngine.format(s.biggestBytes))")
-                        .font(.system(size: 10 * NotchScale.text)).foregroundStyle(.white.opacity(0.85))
-                        .lineLimit(1).truncationMode(.middle)
-                    Text("Video artıkları: \(CleanerEngine.format(s.videoBytes))")
-                        .font(.system(size: 10 * NotchScale.text)).foregroundStyle(Palette.warn)
-                        .lineLimit(1)
-                } else {
-                    Text("Temizlik penceresini açınca hesaplanır")
-                        .font(.system(size: 10 * NotchScale.text)).foregroundStyle(NotchInk.secondary)
-                        .lineLimit(2).minimumScaleFactor(0.85)
-                }
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Disk").font(.system(size: 11 * NotchScale.text)).foregroundStyle(NotchInk.secondary).lineLimit(1)
+                if roomy { Spacer(minLength: 0) }
+                Text("\(ByteFormat.gb(system.diskFreeBytes, digits: 0)) boş")
+                    .font(.system(size: (roomy ? 18 : 15) * NotchScale.text, weight: .semibold, design: .rounded))
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.top, roomy ? 0 : 2)
+                Bar(fraction: used, color: state.settings.level(used, warnAt: 0.9), height: 3).padding(.top, 4)
+                Spacer(minLength: 2)
+                Text(s.map { "\(CleanerEngine.format($0.videoBytes)) artık" } ?? "Henüz taranmadı")
+                    .font(.system(size: 10 * NotchScale.text))
+                    .foregroundStyle(s == nil ? NotchInk.secondary : Palette.warn)
+                    .lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .notchCard(padding: 8, radius: 18)
@@ -476,7 +474,7 @@ struct DiskMapCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Temizlik penceresini aç")
+        .help(tip)
     }
 }
 

@@ -132,6 +132,14 @@ private struct ShelfTile: View {
         m.addItem(ClosureMenuItem("Raftan kaldır") {
             withAnimation(.easeOut(duration: 0.2)) { shelf.remove(id) }
         })
+        // Yasir: raftan doğrudan silme. Yalnız Çöp'e taşır (geri alınabilir), kalıcı silme yok.
+        m.addItem(ClosureMenuItem("Çöp'e taşı") {
+            if (try? FileManager.default.trashItem(at: url, resultingItemURL: nil)) != nil {
+                withAnimation(.easeOut(duration: 0.2)) { shelf.remove(id) }
+            } else {
+                NSSound.beep()
+            }
+        })
         return m
     }
 }

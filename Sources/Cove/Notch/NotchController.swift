@@ -187,6 +187,7 @@ final class NotchController {
     private var panel: NotchPanel?
     private var monitors: [Any] = []
     private var pollTimer: Timer?
+    private var visibilityTimer: Timer?
     private var insideSince: Date?
     private var outsideSince: Date?
     private var observers: [Any] = []
@@ -222,12 +223,15 @@ final class NotchController {
         let ws = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
             observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.updateAppRule()
-                    self?.updateFullscreenVisibility()
-                }
+                MainActor.assumeIsolated { self?.refreshVisibility(delayed: true) }
             })
         }
+        // Yedek: bildirim kaçarsa ya da pencere listesi geç güncellenirse takılı kalan durumu düzelt
+        let safety = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshVisibility(delayed: false) }
+        }
+        RunLoop.main.add(safety, forMode: .common)
+        visibilityTimer = safety
 
         // Fare konumunu saniyede 30 kez oku: olay gelmese de (ör. imleç ekranın üst kenarına
         // dayandığında) zamanlama tutarlı olsun. Yalnız konum okuma; maliyeti çok düşük.
@@ -352,12 +356,30 @@ final class NotchController {
         }
     }
 
+    /// Space/uygulama değişiminde görünürlüğü yeniden değerlendir. Bildirim geldiği anda pencere listesi
+    /// çoğu zaman hâlâ ESKİ Space'i gösterir (kök neden: bayrak yanlış kalıyordu); bu yüzden
+    /// 0,3 sn ve 1 sn sonra tekrar bakılır.
+    private func refreshVisibility(delayed: Bool) {
+        updateAppRule()
+        updateFullscreenVisibility()
+        if !isHidden, let panel, !panel.isVisible || !panel.collectionBehavior.contains(.canJoinAllSpaces) {
+            applyVisibility()
+        }
+        guard delayed else { return }
+        for delay in [0.3, 1.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                MainActor.assumeIsolated { self?.refreshVisibility(delayed: false) }
+            }
+        }
+    }
+
     private func applyVisibility() {
         if isHidden {
             dismissPeek()
             if model.expanded { pinnedUntil = nil; setExpanded(false) }
             panel?.orderOut(nil)
         } else {
+            panel?.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             panel?.orderFrontRegardless()
         }
     }
@@ -624,6 +646,17 @@ final class NotchController {
                       let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
                 let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
                 return r.equalTo(cgScreen)
+            }
+            // Pencere ekranı kaplıyor olabilir (kenarlıksız/zoom pencere) ama menü çubuğu görünüyorsa
+            // gerçek tam ekran değildir: gizleme.
+            if hide {
+                let menuBarShown = screen.visibleFrame.maxY < screen.frame.maxY - 1 || list.contains { w in
+                    guard (w[kCGWindowLayer as String] as? Int) == 24,
+                          let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
+                    let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+                    return r.intersects(cgScreen) && r.minY < cgScreen.minY + 1
+                }
+                if menuBarShown { hide = false }
             }
         }
         guard hide != hiddenForFullscreen else { return }

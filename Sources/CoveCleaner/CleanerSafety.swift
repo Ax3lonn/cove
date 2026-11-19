@@ -67,6 +67,15 @@ enum CleanerGuard {
         "aplibrary", "migratedphotolibrary", "keychain", "keychain-db",
     ]
 
+    /// APFS çoğunlukla harf duyarsızdır; korunan yol eşleşmesi de harf duyarsız olmalı (yalnız eşleşmeyi genişletir).
+    static func hasPrefixCI(_ path: String, _ prefix: String) -> Bool {
+        path.range(of: prefix, options: [.caseInsensitive, .anchored]) != nil
+    }
+
+    static func equalsOrInside(_ path: String, _ base: String) -> Bool {
+        path.compare(base, options: .caseInsensitive) == .orderedSame || hasPrefixCI(path, base + "/")
+    }
+
     static func homePath(_ home: URL) -> String {
         home.standardizedFileURL.path
     }
@@ -75,7 +84,7 @@ enum CleanerGuard {
     static func isInsideHome(_ url: URL, home: URL) -> Bool {
         let path = url.standardizedFileURL.path
         let h = homePath(home)
-        return path.hasPrefix(h + "/") && !path.contains("/../")
+        return hasPrefixCI(path, h + "/") && !path.contains("/../")
     }
 
     /// Korunan bir yolun içinde mi (tarama da yapılmaz).
@@ -84,11 +93,11 @@ enum CleanerGuard {
         let h = homePath(home)
         for rel in protectedRelativePaths {
             let p = h + "/" + rel
-            if path == p || path.hasPrefix(p + "/") { return true }
+            if equalsOrInside(path, p) { return true }
         }
         // Apple uygulamalarının konteynerleri.
         let containers = h + "/Library/Containers/"
-        if path.hasPrefix(containers) {
+        if hasPrefixCI(path, containers) {
             let rest = path.dropFirst(containers.count)
             let name = rest.split(separator: "/").first.map(String.init) ?? ""
             if name.lowercased().hasPrefix("com.apple.") { return true }
@@ -112,7 +121,7 @@ enum CleanerGuard {
         guard isInsideHome(url, home: home) else { return "\(item.name): ev klasörü dışında, dokunulmadı." }
         if isProtected(url, home: home) { return "\(item.name): korunan konumda, dokunulmadı." }
         let rel = String(url.path.dropFirst(homePath(home).count + 1))
-        if protectedRootsThemselves.contains(rel) { return "\(item.name): kök klasör, dokunulmadı." }
+        if protectedRootsThemselves.contains(where: { $0.compare(rel, options: .caseInsensitive) == .orderedSame }) { return "\(item.name): kök klasör, dokunulmadı." }
         // Yolun hiçbir ara parçası sembolik bağ olmamalı (bağın gösterdiği yere kaçmamak için).
         var cursor = home.standardizedFileURL
         for part in rel.split(separator: "/").dropLast() {

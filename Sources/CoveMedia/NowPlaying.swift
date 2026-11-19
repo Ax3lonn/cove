@@ -20,8 +20,8 @@ final class ScriptRunner: @unchecked Sendable {
         let d = script.executeAndReturnError(&err)
         if let err {
             let code = (err[NSAppleScript.errorNumber] as? Int) ?? -1
-            let msg = (err[NSAppleScript.errorMessage] as? String) ?? ""
-            CoveLog.write("applescript hata \(code): \(msg)", error: true)
+            let msg = (err[NSAppleScript.errorMessage] as? String) ?? ""   // yalnız çağırana döner, günlüğe yazılmaz
+            CoveLog.write("applescript hata \(code): \(CoveLog.generic(code))", error: true)
             return .failure(Failure(code: code, message: msg))
         }
         return .success(d)
@@ -81,8 +81,28 @@ public final class NowPlayingService: ObservableObject {
     private var wake: CheckedContinuationBox?
     private var chromeTarget: ChromeTarget?
     private var lastPlayed: [String: Date] = [:]
+    private var cachedChrome: Snapshot?
+    private var lastChromeQuery: Date = .distantPast
+    private var forceChrome = false
+
+    /// Açık kaynaklar: "Spotify", "Music", "YouTube". Kapalı kaynağa hiç AppleScript gönderilmez.
+    public var enabledSources: Set<String> = ["Spotify", "Music", "YouTube"] {
+        didSet { if enabledSources != oldValue { sourcesChanged() } }
+    }
+    /// Müzik özelliği tamamen açık/kapalı (showMusic). Kapalıyken yoklama durur.
+    public var enabled: Bool = true {
+        didSet { if enabled != oldValue { sourcesChanged() } }
+    }
+    private var isActive: Bool { enabled && !enabledSources.isEmpty }
 
     public init() {}
+
+    private func sourcesChanged() {
+        if !enabledSources.contains("YouTube") { chromeTarget = nil; cachedChrome = nil; needsChromeJavaScriptSetting = false }
+        if !isActive { setTrack(nil, key: ""); needsAutomationPermission = false }
+        forceChrome = true
+        wake?.resume(); wake = nil
+    }
 
     public func start() {
         guard !started else { return }
@@ -90,15 +110,25 @@ public final class NowPlayingService: ObservableObject {
         let dnc = DistributedNotificationCenter.default()
         for name in ["com.spotify.client.PlaybackStateChanged", "com.apple.Music.playerInfo"] {
             let o = dnc.addObserver(forName: NSNotification.Name(name), object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.pollNow() }
+                Task { @MainActor in
+                    guard let self, self.isActive else { return }
+                    self.pollNow()
+                }
             }
             observers.append(o)
         }
         pollTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
+                guard self.isActive else {
+                    // Kapalı: iş yok; yalnız ayar değişince (wake) uyanır.
+                    self.cachedChrome = nil
+                    await self.sleepOrWake(86_400)
+                    continue
+                }
                 await self.refresh()
-                let interval: Double = (self.track?.isPlaying == true) ? 1 : 3
+                var interval: Double = (self.track?.isPlaying == true) ? 1 : 3
+                if self.track?.isPlaying == true, self.track?.appName == PlayerApp.chrome.name { interval = 2 }
                 await self.sleepOrWake(interval)
             }
         }
@@ -125,7 +155,7 @@ public final class NowPlayingService: ObservableObject {
     }
 
     private func targetApp() -> PlayerApp? {
-        let running = Self.runningApps()
+        let running = runningApps()
         if let n = track?.appName, let a = running.first(where: { $0.name == n }) { return a }
         return running.first
     }
@@ -166,9 +196,11 @@ public final class NowPlayingService: ObservableObject {
         }
     }
 
-    private static func runningApps(includeChrome: Bool = false) -> [PlayerApp] {
+    private func runningApps(includeChrome: Bool = false) -> [PlayerApp] {
+        guard isActive else { return [] }
         let ids = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
-        return (includeChrome ? PlayerApp.all + [PlayerApp.chrome] : PlayerApp.all).filter { ids.contains($0.bundleID) }
+        return (includeChrome ? PlayerApp.all + [PlayerApp.chrome] : PlayerApp.all)
+            .filter { enabledSources.contains($0.name) && ids.contains($0.bundleID) }
     }
 
     private static let sep = "\u{1F}"
@@ -212,7 +244,7 @@ public final class NowPlayingService: ObservableObject {
             if f.code == -1743 { needsAutomationPermission = true }
             return nil
         case .success(let out):
-            CoveLog.write("\(app.name) yanıt: \(out.prefix(12))…")
+            CoveLog.write("\(app.name) yanıt alındı")
             if needsAutomationPermission { needsAutomationPermission = false }
             let p = out.components(separatedBy: Self.sep)
             guard p.count >= 6 else { return nil }
@@ -227,13 +259,20 @@ public final class NowPlayingService: ObservableObject {
     }
 
     private func refresh() async {
-        let apps = Self.runningApps(includeChrome: true)
+        let apps = runningApps(includeChrome: true)
         CoveLog.write("çalışan oynatıcılar: \(apps.map(\.name))")
-        guard !apps.isEmpty else { chromeTarget = nil; setTrack(nil, key: ""); return }
+        guard !apps.isEmpty else { chromeTarget = nil; cachedChrome = nil; setTrack(nil, key: ""); return }
         var snaps: [Snapshot] = []
         for a in apps {
             if a.bundleID == PlayerApp.chrome.bundleID {
-                if let s = await queryChrome() { snaps.append(s) }
+                // Seyrek yoklama: oynatılıyorsa 2 sn, değilse en çok 10 sn'de bir.
+                let gap: TimeInterval = (cachedChrome?.isPlaying == true) ? 1.9 : 10
+                if forceChrome || Date().timeIntervalSince(lastChromeQuery) >= gap {
+                    forceChrome = false
+                    lastChromeQuery = Date()
+                    cachedChrome = await queryChrome()
+                }
+                if let s = cachedChrome { snaps.append(s) }
             } else if let s = await query(a) { snaps.append(s) }
         }
         let now = Date()
@@ -278,18 +317,14 @@ public final class NowPlayingService: ObservableObject {
         return m.contains("javascript") && (m.contains("apple events") || m.contains("applescript") || m.contains("turned off"))
     }
 
-    private static let chromeQuerySource: String = #"""
+    /// 1. aşama: yalnız YouTube sekmelerinin URL/başlıkları (JS çalıştırmaz).
+    private static let chromeTabsSource: String = #"""
     if application id "com.google.Chrome" is not running then return "notrunning"
     set sp to character id 31
     set rs to character id 30
-    set js to "\#(asLiteral(jsState))"
     set out to ""
-    set jsOff to false
-    set found to false
-    set budget to 8
     tell application id "com.google.Chrome"
       repeat with wi from 1 to (count of windows)
-        if found then exit repeat
         set w to window wi
         set wid to id of w
         set urls to URL of every tab of w
@@ -299,22 +334,7 @@ public final class NowPlayingService: ObservableObject {
         repeat with i from 1 to (count of urls)
           set u to item i of urls
           if (u contains "youtube.com/watch") or (u contains "youtube.com/shorts") or (u contains "music.youtube.com") then
-            set tabState to "skip"
-            set pl to ""
-            if (not jsOff) and budget > 0 then
-              set budget to budget - 1
-              try
-                set pl to (execute (tab i of w) javascript js) as text
-                set tabState to "ok"
-                if pl contains "\"paused\":false" then set found to true
-              on error em number en
-                set tabState to "err" & (en as text)
-                set pl to em
-                if en is -1743 or em contains "JavaScript" then set jsOff to true
-              end try
-            end if
-            set out to out & (wid as text) & sp & ((item i of tids) as text) & sp & ((i = actIdx) as text) & sp & ((wi = 1) as text) & sp & u & sp & (item i of ttls) & sp & tabState & sp & pl & rs
-            if found then exit repeat
+            set out to out & (wid as text) & sp & ((item i of tids) as text) & sp & ((i = actIdx) as text) & sp & ((wi = 1) as text) & sp & u & sp & (item i of ttls) & rs
           end if
         end repeat
       end repeat
@@ -323,6 +343,38 @@ public final class NowPlayingService: ObservableObject {
     return out
     """#
 
+    /// 2. aşama: yalnız seçilen (pencere, sekme) çiftlerinde JS çalıştırır; çalan bulununca durur.
+    private static func chromeJSSource(pairs: [(Int, Int)]) -> String {
+        let list = pairs.map { "{\($0.0), \($0.1)}" }.joined(separator: ", ")
+        return """
+        set sp to character id 31
+        set rs to character id 30
+        set js to "\(asLiteral(jsState))"
+        set out to ""
+        set pairsList to {\(list)}
+        tell application id "com.google.Chrome"
+          repeat with pr in pairsList
+            set wid to item 1 of pr
+            set tid to item 2 of pr
+            set tabState to "ok"
+            set pl to ""
+            try
+              set w to first window whose id is wid
+              set t to first tab of w whose id is tid
+              set pl to (execute t javascript js) as text
+            on error em number en
+              set tabState to "err" & (en as text)
+              set pl to em
+            end try
+            set out to out & (wid as text) & sp & (tid as text) & sp & tabState & sp & pl & rs
+            if tabState is not "ok" then exit repeat
+            if pl contains "\\"paused\\":false" then exit repeat
+          end repeat
+        end tell
+        return out
+        """
+    }
+
     private struct ChromeTab {
         var window: Int, tab: Int
         var active: Bool, front: Bool
@@ -330,9 +382,8 @@ public final class NowPlayingService: ObservableObject {
     }
 
     private func queryChrome() async -> Snapshot? {
-        let r = await ScriptRunner.shared.string(Self.chromeQuerySource)
         let out: String
-        switch r {
+        switch await ScriptRunner.shared.string(Self.chromeTabsSource) {
         case .failure(let f):
             if f.code == -1743 { needsAutomationPermission = true }
             return nil
@@ -344,11 +395,27 @@ public final class NowPlayingService: ObservableObject {
         var tabs: [ChromeTab] = []
         for rec in out.components(separatedBy: "\u{1E}") where !rec.isEmpty {
             let f = rec.components(separatedBy: Self.sep)
-            guard f.count >= 8, let w = Int(f[0]), let t = Int(f[1]) else { continue }
+            guard f.count >= 6, let w = Int(f[0]), let t = Int(f[1]) else { continue }
             tabs.append(ChromeTab(window: w, tab: t, active: f[2] == "true", front: f[3] == "true",
-                                  title: f[5], status: f[6], payload: f[7...].joined(separator: Self.sep)))
+                                  title: f[5], status: "skip", payload: ""))
         }
         guard !tabs.isEmpty else { return nil }
+
+        // Önce ön plandaki/etkin sekmeler; en çok 8 sekmede JS.
+        let order = tabs.indices.sorted { a, b in
+            func score(_ t: ChromeTab) -> Int { (t.front ? 2 : 0) + (t.active ? 1 : 0) }
+            return score(tabs[a]) > score(tabs[b])
+        }.prefix(8)
+        let pairs = order.map { (tabs[$0].window, tabs[$0].tab) }
+        if case .success(let js) = await ScriptRunner.shared.string(Self.chromeJSSource(pairs: pairs)) {
+            for rec in js.components(separatedBy: "\u{1E}") where !rec.isEmpty {
+                let f = rec.components(separatedBy: Self.sep)
+                guard f.count >= 4, let w = Int(f[0]), let t = Int(f[1]),
+                      let idx = tabs.firstIndex(where: { $0.window == w && $0.tab == t }) else { continue }
+                tabs[idx].status = f[2]
+                tabs[idx].payload = f[3...].joined(separator: Self.sep)
+            }
+        }
 
         struct Info { var title: String, artist: String, artwork: String; var paused: Bool?; var time: Double?; var duration: Double? }
         func parse(_ t: ChromeTab) -> Info? {
@@ -434,13 +501,23 @@ public final class NowPlayingService: ObservableObject {
         if new != track { track = new }
     }
 
+    /// Yalnız https ve bilinen kapak sunucuları.
+    static func isTrustedArtworkURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", url.user == nil, url.port == nil || url.port == 443,
+              let host = url.host?.lowercased() else { return false }
+        let exact: Set<String> = ["i.ytimg.com", "ytimg.com", "scdn.co", "spotifycdn.com", "mzstatic.com", "yt3.ggpht.com", "lh3.googleusercontent.com"]
+        if exact.contains(host) { return true }
+        for suffix in [".ytimg.com", ".scdn.co", ".spotifycdn.com", ".mzstatic.com"] where host.hasSuffix(suffix) { return true }
+        return false
+    }
+
     private func loadArtwork(for s: Snapshot) {
         let key = s.artworkKey
         let isSpotify = s.app.bundleID == PlayerApp.spotify.bundleID || s.app.bundleID == PlayerApp.chrome.bundleID   // URL tabanlı
         artworkTask = Task { @MainActor [weak self] in
             var image: NSImage?
             if isSpotify {
-                if let url = URL(string: key), url.scheme?.hasPrefix("http") == true,
+                if let url = URL(string: key), Self.isTrustedArtworkURL(url),
                    let (data, _) = try? await URLSession.shared.data(from: url) {
                     image = NSImage(data: data)
                 }

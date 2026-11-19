@@ -60,6 +60,8 @@ public final class CleanerEngine: ObservableObject {
     @Published public private(set) var volumeTotal: Int64 = 0
     @Published public private(set) var volumeAvailable: Int64 = 0
     private var notesByCategory: [String: [String]] = [:]
+    /// Tarama sürerken istenen, mevcut tarama bitince çalışacak kategori kimlikleri.
+    private var pendingScanIDs: [String] = []
 
     /// Yalnız .safe öğelerin toplamı (notch'ta "X GB temizlenebilir")
     public var safeBytes: Int64 { categories.flatMap(\.items).filter { $0.safety == .safe }.reduce(0) { $0 + $1.bytes } }
@@ -77,7 +79,11 @@ public final class CleanerEngine: ObservableObject {
     }
 
     private func scan(categoryIDs: [String]) async {
-        guard !isScanning else { return }
+        // Tarama sürerken gelen istek sessizce atlanmaz; kuyruğa alınır, mevcut bitince çalışır.
+        guard !isScanning else {
+            for id in categoryIDs where !pendingScanIDs.contains(id) { pendingScanIDs.append(id) }
+            return
+        }
         isScanning = true
         scanningCategoryIDs = Set(categoryIDs)
         let context = makeContext()
@@ -105,6 +111,12 @@ public final class CleanerEngine: ObservableObject {
         isScanning = false
         lastScan = Date()
         refreshVolume()
+
+        if !pendingScanIDs.isEmpty {
+            let next = pendingScanIDs
+            pendingScanIDs = []
+            await scan(categoryIDs: next)
+        }
     }
 
     /// Ev klasörünün bulunduğu diskin toplam ve kullanılabilir alanını okur.
@@ -117,16 +129,28 @@ public final class CleanerEngine: ObservableObject {
     }
 
     private func apply(id: String, category: CleanCategory?) {
-        let oldURLs = Set(categories.first { $0.id == id }?.items.map(\.url) ?? [])
-        selection.subtract(oldURLs)
+        let oldItems = categories.first { $0.id == id }?.items ?? []
+        let oldByURL = Dictionary(oldItems.map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
+        let previousSelection = selection
+        selection.subtract(oldByURL.keys)
         if let category {
             if let index = categories.firstIndex(where: { $0.id == id }) {
                 categories[index] = category
             } else {
                 categories.append(category)
             }
-            // Güvenli olanlar önceden seçili; "Kontrol et" ve "Bilgi" asla.
-            selection.formUnion(category.items.filter { $0.safety == .safe }.map(\.url))
+            for item in category.items where item.safety != .info {
+                if let old = oldByURL[item.url] {
+                    // Önceden görülen öğe: kullanıcının seçimi (seçili/bırakılmış) yol bazında korunur.
+                    // Güvenlik düştüyse (safe -> review) seçim korunmaz.
+                    if previousSelection.contains(item.url), !(old.safety == .safe && item.safety != .safe) {
+                        selection.insert(item.url)
+                    }
+                } else if item.safety == .safe {
+                    // Yeni gelen güvenli öğe: varsayılan kural.
+                    selection.insert(item.url)
+                }
+            }
         } else {
             categories.removeAll { $0.id == id }
         }

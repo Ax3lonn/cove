@@ -5,7 +5,14 @@ import Combine
 public final class WeatherService: ObservableObject {
     @Published public private(set) var current: WeatherNow?
     public var city: String {
-        didSet { if city != oldValue, started { refreshNow() } }
+        didSet { if city != oldValue, started, enabled { refreshNow() } }
+    }
+    /// Kapalıyken zamanlayıcı ve ağ erişimi durur.
+    public var enabled: Bool = true {
+        didSet {
+            guard enabled != oldValue, started else { return }
+            if enabled { activate() } else { deactivate() }
+        }
     }
 
     private var started = false
@@ -18,13 +25,25 @@ public final class WeatherService: ObservableObject {
     public func start() {
         guard !started else { return }
         started = true
+        if enabled { activate() }
+    }
+
+    private func activate() {
+        timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshNow() }
         }
         refreshNow()
     }
 
+    private func deactivate() {
+        timer?.invalidate(); timer = nil
+        task?.cancel(); task = nil
+        current = nil
+    }
+
     private func refreshNow() {
+        guard enabled else { return }
         task?.cancel()
         let requested = city
         task = Task { @MainActor [weak self] in

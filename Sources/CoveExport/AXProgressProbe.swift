@@ -36,6 +36,15 @@ final class AXProgressProbe {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
     }
 
+    /// Ucuz kontrol: uygulamanın pencere sayısı (AX ağacı gezilmez). Okunamazsa nil.
+    static func windowCount(pid: pid_t) -> Int? {
+        let app = AXUIElementCreateApplication(pid)
+        return (copy(app, "AXWindows") as? [AXUIElement])?.count
+    }
+
+    /// Hızlı yol için önbellekli ilerleme elemanı var mı?
+    var hasCachedProgress: Bool { progressElement != nil }
+
     func invalidate() {
         progressElement = nil
         remainingElement = nil

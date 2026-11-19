@@ -36,7 +36,15 @@ public final class NotificationMirror: ObservableObject {
     @Published public private(set) var isAttached: Bool = false
     /// Gösterilmeyecek uygulama adları
     public var mutedApps: Set<String> = []
-    public var enabled: Bool = true
+    /// false: AXObserver ayrılır, zamanlayıcılar durur, geçmiş silinir. true: yeniden bağlanır.
+    public var enabled: Bool = true {
+        didSet {
+            guard enabled != oldValue, started else { return }
+            if enabled { beginMonitoring() } else { endMonitoring() }
+        }
+    }
+    /// Geçmiş öğelerinin en çok yaşı (24 saat)
+    public static let historyMaxAge: TimeInterval = 24 * 3600
 
     nonisolated static let notificationCenterBundleID = "com.apple.notificationcenterui"
 
@@ -48,6 +56,7 @@ public final class NotificationMirror: ObservableObject {
     private var pollTimer: Timer?
     private var pendingScan: DispatchWorkItem?
     private var workspaceTokens: [NSObjectProtocol] = []
+    private var lockToken: NSObjectProtocol?
     private let resolver = AppNameResolver()
     /// Keys currently visible in NotificationCenter windows (stacking: only new content is emitted).
     private var visibleKeys: Set<String> = []
@@ -63,11 +72,55 @@ public final class NotificationMirror: ObservableObject {
         guard !started else { return }
         started = true
         observeWorkspace()
+        observeScreenLock()
+        if enabled { beginMonitoring() }
+    }
+
+    private func beginMonitoring() {
+        trustTimer?.invalidate()
         checkTrustAndAttach()
-        // Cheap periodic check: trust state (when missing) and NotificationCenter liveness.
+        // Cheap periodic check: trust state (when missing), NotificationCenter liveness, history expiry.
         trustTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkTrustAndAttach() }
+            MainActor.assumeIsolated {
+                self?.pruneExpired()
+                self?.checkTrustAndAttach()
+            }
         }
+    }
+
+    private func endMonitoring() {
+        trustTimer?.invalidate(); trustTimer = nil
+        detach()
+        wipe()
+        recentKeys = [:]
+    }
+
+    /// Geçmişi ve son bildirimi tamamen boşaltır.
+    private func wipe() {
+        if !history.isEmpty { history = [] }
+        if unreadCount != 0 { unreadCount = 0 }
+        if latest != nil { latest = nil }
+        if lastDebugStructure != nil { lastDebugStructure = nil }
+    }
+
+    private func observeScreenLock() {
+        guard lockToken == nil else { return }
+        lockToken = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.wipe(); self?.recentKeys = [:] }
+        }
+    }
+
+    /// 24 saatten eski geçmiş öğelerini düşürür.
+    private func pruneExpired() {
+        let cutoff = Date().addingTimeInterval(-Self.historyMaxAge)
+        let kept = history.filter { $0.date >= cutoff }
+        if kept.count != history.count {
+            history = kept
+            if unreadCount > kept.count { unreadCount = kept.count }
+        }
+        if let l = latest, l.date < cutoff { latest = nil }
     }
 
     public func requestAccessibilityPermission() {
@@ -107,6 +160,7 @@ public final class NotificationMirror: ObservableObject {
     }
 
     private func record(_ n: MirroredNotification) {
+        pruneExpired()
         var h = history
         h.insert(n, at: 0)
         if h.count > Self.historyLimit { h.removeLast(h.count - Self.historyLimit) }
@@ -117,6 +171,7 @@ public final class NotificationMirror: ObservableObject {
     // MARK: - Trust / attach
 
     private func checkTrustAndAttach() {
+        guard enabled else { detach(); return }
         let trusted = AXIsProcessTrusted()
         if needsAccessibilityPermission == trusted { needsAccessibilityPermission = !trusted; NotifyLog.log("accessibility trusted=\(trusted)") }
         guard trusted else { detach(); return }
@@ -231,7 +286,7 @@ public final class NotificationMirror: ObservableObject {
     }
 
     private func scan() {
-        guard appElement != nil else { return }
+        guard enabled, appElement != nil else { return }
         let banners = currentBanners()
         let now = Date()
         recentKeys = recentKeys.filter { now.timeIntervalSince($0.value) < Self.dedupeWindow }

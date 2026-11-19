@@ -21,6 +21,14 @@ enum AdobeAppKind: Sendable {
         }
     }
 
+    /// Tam AX taramasını tetikleyen ön koşul CPU eşiği (iki ardışık örnek).
+    var axGateCPU: Double {
+        switch self {
+        case .mediaEncoder: return 15
+        case .premiere: return 60
+        }
+    }
+
     static func from(bundleID: String?, name: String?) -> AdobeAppKind? {
         let id = bundleID ?? ""
         if id.hasPrefix("com.adobe.ame.application") { return .mediaEncoder }
@@ -66,6 +74,8 @@ final class ExportEngine: @unchecked Sendable {
     private static let cpuSustain: TimeInterval = 10
     private static let launchGrace: TimeInterval = 20
     private static let cpuCooldown: TimeInterval = 6
+    /// İş izlenmiyorken tam AX taramasının en seyrek/en sık aralığı.
+    private static let idleFullScanInterval: TimeInterval = 20
 
     private struct TrackState {
         var launchedAt: Date
@@ -80,6 +90,9 @@ final class ExportEngine: @unchecked Sendable {
         var misses = 0
         var hintFileName: String?
         var hintCheckedAt: Date?
+        var axGateStreak = 0
+        var lastWindowCount: Int?
+        var lastFullScanAt: Date?
     }
 
     init(publish: @escaping @Sendable (EngineOutput) -> Void) {
@@ -202,7 +215,21 @@ final class ExportEngine: @unchecked Sendable {
 
         // 1) Accessibility (exact progress + file name), only with permission.
         st.probe.strict = (target.kind == .premiere)
-        let ax: AXScanResult? = trusted ? st.probe.scan(pid: target.pid) : nil
+        // Ön koşul sağlanmadıkça pahalı tam ağaç taraması yapılmaz (Premiere/AME boşta iken ~4000 düğüm / 2 sn).
+        var ax: AXScanResult?
+        if trusted {
+            if cpu >= target.kind.axGateCPU { st.axGateStreak += 1 } else { st.axGateStreak = 0 }
+            let windows = AXProgressProbe.windowCount(pid: target.pid)
+            let windowsChanged = windows != st.lastWindowCount   // yeni/kapanan pencere (ilk tick dahil)
+            st.lastWindowCount = windows
+            let tracking = st.job != nil || st.probe.hasCachedProgress
+            let cpuGate = st.axGateStreak >= 2
+            let idleDue = st.lastFullScanAt.map { now.timeIntervalSince($0) >= Self.idleFullScanInterval } ?? true
+            if tracking || cpuGate || windowsChanged || idleDue {
+                st.lastFullScanAt = now
+                ax = st.probe.scan(pid: target.pid)
+            }
+        }
 
         // 2) CPU with hysteresis.
         // Premiere'de CPU yalnız başına zayıf sinyal (oynatma, efekt önizleme, otomasyon yanlış alarm veriyor):

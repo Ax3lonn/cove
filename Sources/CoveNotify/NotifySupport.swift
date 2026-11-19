@@ -48,6 +48,7 @@ final class AppNameResolver {
 
 /// Privacy-safe logger: only counts/structure, only when UserDefaults "debugLog" is true.
 enum NotifyLog {
+    static let maxBytes = 256 * 1024
     static var isOn: Bool { UserDefaults.standard.bool(forKey: "debugLog") }
 
     static func log(_ message: @autoclosure () -> String) {
@@ -56,6 +57,12 @@ enum NotifyLog {
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Cove", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("notify.log")
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        if size > maxBytes {
+            let old = dir.appendingPathComponent("notify.log.1")
+            try? FileManager.default.removeItem(at: old)
+            try? FileManager.default.moveItem(at: url, to: old)
+        }
         guard let data = line.data(using: .utf8) else { return }
         if let h = try? FileHandle(forWritingTo: url) {
             defer { try? h.close() }

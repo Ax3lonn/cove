@@ -12,16 +12,32 @@ public final class CalendarService: ObservableObject {
     private var observer: NSObjectProtocol?
     private var started = false
 
+    private var active = false
+
+    /// Kapalıyken izin istenmez, zamanlayıcı ve EventKit erişimi durur.
+    public var enabled: Bool = true {
+        didSet {
+            guard enabled != oldValue, started else { return }
+            if enabled { activate() } else { deactivate() }
+        }
+    }
+
     public init() {}
 
     public func start() {
         guard !started else { return }
         started = true
+        if enabled { activate() }
+    }
+
+    private func activate() {
+        guard !active else { return }
+        active = true
         Task { @MainActor [weak self] in
             guard let self else { return }
             let granted = (try? await self.store.requestFullAccessToEvents()) ?? false
             self.accessGranted = granted
-            guard granted else { return }
+            guard granted, self.active, self.observer == nil else { return }
             self.observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: self.store, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.refresh() }
             }
@@ -30,6 +46,13 @@ public final class CalendarService: ObservableObject {
             }
             self.refresh()
         }
+    }
+
+    private func deactivate() {
+        active = false
+        timer?.invalidate(); timer = nil
+        if let o = observer { NotificationCenter.default.removeObserver(o); observer = nil }
+        if nextEvent != nil { nextEvent = nil }
     }
 
     private func refresh() {

@@ -23,7 +23,7 @@ public final class SystemMonitor: ObservableObject {
     public var diskUsedFraction: Double { diskTotalBytes == 0 ? 0 : 1 - Double(diskFreeBytes) / Double(diskTotalBytes) }
 
     private var timer: Timer?
-    private var prevTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
+    private var prevTicks: (user: UInt32, system: UInt32, idle: UInt32, nice: UInt32)?
     private var tick = 0
 
     public init() {}
@@ -64,12 +64,16 @@ public final class SystemMonitor: ObservableObject {
         }
         guard kr == KERN_SUCCESS else { return nil }
         let t = info.cpu_ticks
-        let now = (user: UInt64(t.0), system: UInt64(t.1), idle: UInt64(t.2), nice: UInt64(t.3))
+        let now = (user: UInt32(t.0), system: UInt32(t.1), idle: UInt32(t.2), nice: UInt32(t.3))
         defer { prevTicks = now }
         guard let p = prevTicks else { return nil }
-        let busy = (now.user - p.user) + (now.system - p.system) + (now.nice - p.nice)
-        let total = busy + (now.idle - p.idle)
-        return total == 0 ? nil : Double(busy) / Double(total)
+        // Sayaçlar UInt32 ve taşabilir: farkı UInt32 modüler aritmetiğiyle al, sonra Double'a çevir.
+        let dUser = Double(now.user &- p.user)
+        let dSystem = Double(now.system &- p.system)
+        let dNice = Double(now.nice &- p.nice)
+        let busy = dUser + dSystem + dNice
+        let total = busy + Double(now.idle &- p.idle)
+        return total == 0 ? nil : busy / total
     }
 
     /// Activity Monitor'daki "Kullanılan Bellek" ile aynı formül:

@@ -56,6 +56,14 @@ final class AppState: ObservableObject {
 
     func applySettings() {
         devices.playSounds = settings.deviceSounds
+        var sources = Set<String>()
+        if settings.sourceSpotify { sources.insert("Spotify") }
+        if settings.sourceMusic { sources.insert("Music") }
+        if settings.sourceYouTube { sources.insert("YouTube") }
+        nowPlaying.enabledSources = sources
+        nowPlaying.enabled = settings.showMusic
+        weather.enabled = settings.showWeather
+        calendar.enabled = settings.showCalendar
         notifications.enabled = settings.notifyEnabled
         clipboard.enabled = settings.clipboardEnabled
         notifications.mutedApps = Set(settings.notifyMuted)

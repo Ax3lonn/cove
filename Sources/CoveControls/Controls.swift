@@ -208,7 +208,7 @@ public final class SystemControls: ObservableObject {
             guard event.subtype.rawValue == 8 else { return }
             let key = (event.data1 & 0xFFFF0000) >> 16
             if key == 2 || key == 3 { // NX_KEYTYPE_BRIGHTNESS_UP / _DOWN
-                Task { @MainActor in self?.noteBrightnessKeyEvent() }
+                Task { @MainActor in self?.lastBrightnessKeyAt = Date(); self?.noteBrightnessKeyEvent() }
             }
         }
         // İsteğe bağlı: bazı sürümlerde yayınlanan bildirimler (güvenilmez).
@@ -237,6 +237,10 @@ public final class SystemControls: ObservableObject {
         }
     }
 
+    /// Son parlaklık tuşu zamanı. Gösterge yalnız tuşla yapılan değişimde çıkar;
+    /// otomatik parlaklığın (ortam ışığı) değişimleri göstergeyi açmaz (Yasir, 2026-11-23).
+    private var lastBrightnessKeyAt: Date = .distantPast
+
     /// Parlaklık tuşuna basıldığında (ya da arayüz bildirdiğinde) 3 sn hızlı yoklama.
     public func noteBrightnessKeyEvent() {
         guard brightnessBackend.isAvailable, started else { return }
@@ -262,7 +266,8 @@ public final class SystemControls: ObservableObject {
         brightness = v
         if let old, abs(old - v) > 0.004 {
             fastPollUntil = Date().addingTimeInterval(3)   // değişiyor: hızlı yoklamaya geç
-            if publishHUD { lastHUD = HUDEvent(kind: .brightness, value: v, muted: false, date: Date()) }
+            let byKey = Date().timeIntervalSince(lastBrightnessKeyAt) < 1.5
+            if publishHUD, byKey { lastHUD = HUDEvent(kind: .brightness, value: v, muted: false, date: Date()) }
         }
     }
 
